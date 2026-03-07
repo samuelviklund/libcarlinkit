@@ -142,7 +142,22 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 		break;
 	}
 	info.bits_per_sample = 16;
-	info.channel = CARLINKIT_AUDIO_MEDIA;
+
+	/* Map wire audio_type to public enum */
+	switch (le32toh(ahdr->audio_type)) {
+	case CARLINKIT_AUDIO_WIRE_NAV:
+		info.channel = CARLINKIT_AUDIO_NAVIGATION;
+		break;
+	case CARLINKIT_AUDIO_WIRE_SIRI:
+		info.channel = CARLINKIT_AUDIO_SIRI;
+		break;
+	case CARLINKIT_AUDIO_WIRE_PHONE:
+		info.channel = CARLINKIT_AUDIO_PHONE_CALL;
+		break;
+	default:
+		info.channel = CARLINKIT_AUDIO_MEDIA;
+		break;
+	}
 
 	/* Check if this is a command (1 byte) or volume change (4 bytes) instead of PCM */
 	if (pcm_len == 1) {
@@ -231,14 +246,25 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 	if (title_len > 0) {
 		title_str = strndup(ptr, title_len);
+		if (!title_str)
+			return CARLINKIT_ERR_NOMEM;
 		ptr += title_len;
 	}
 	if (artist_len > 0) {
 		artist_str = strndup(ptr, artist_len);
+		if (!artist_str) {
+			free(title_str);
+			return CARLINKIT_ERR_NOMEM;
+		}
 		ptr += artist_len;
 	}
 	if (album_len > 0) {
 		album_str = strndup(ptr, album_len);
+		if (!album_str) {
+			free(title_str);
+			free(artist_str);
+			return CARLINKIT_ERR_NOMEM;
+		}
 	}
 
 	info.title = title_str;

@@ -348,15 +348,17 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 	if (!callback)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	if (!g_usb_ctx)
-		return CARLINKIT_ERR_NOT_CONNECTED;
-
 	if (!libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG)) {
 		log_warn("hotplug not supported on this platform");
 		return CARLINKIT_ERR_USB;
 	}
 
 	pthread_mutex_lock(&g_init_lock);
+
+	if (!g_usb_ctx) {
+		pthread_mutex_unlock(&g_init_lock);
+		return CARLINKIT_ERR_NOT_CONNECTED;
+	}
 
 	if (g_hotplug_handle) {
 		pthread_mutex_unlock(&g_init_lock);
@@ -703,6 +705,10 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 		log_error("failed to create reader thread: %s", strerror(ret));
 		atomic_store(&ctx->reader_running, false);
 		atomic_store(&ctx->heartbeat_running, false);
+		if (ctx->heartbeat_created) {
+			pthread_join(ctx->heartbeat_thread, NULL);
+			ctx->heartbeat_created = false;
+		}
 		close(ctx->stop_pipe[0]);
 		close(ctx->stop_pipe[1]);
 		ctx->stop_pipe[0] = -1;

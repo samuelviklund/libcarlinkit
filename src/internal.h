@@ -85,6 +85,8 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 		       int timeout_ms);
 int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
 			size_t len, int timeout_ms);
+int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
+			       size_t len, int timeout_ms);
 
 /*
  * Message queue for sync API

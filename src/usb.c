@@ -238,14 +238,19 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 		return map_libusb_error(ret);
 	}
 
+	/* Treat zero-length transfer as timeout to prevent callers from
+	 * spinning in recv loops making no progress */
+	if (transferred == 0)
+		return CARLINKIT_ERR_TIMEOUT;
+
 	return transferred;
 }
 
 /*
- * Write to USB (thread-safe)
+ * Write to USB (caller must hold write_lock)
  */
-int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
-			size_t len, int timeout_ms)
+int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
+			       size_t len, int timeout_ms)
 {
 	int transferred;
 	int ret;
@@ -253,12 +258,8 @@ int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
 	if (!usb || !usb->handle || !data)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	pthread_mutex_lock(&usb->write_lock);
-
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_out, (uint8_t *)data,
 				   len, &transferred, timeout_ms);
-
-	pthread_mutex_unlock(&usb->write_lock);
 
 	if (ret < 0) {
 		log_error("USB write error: %s", libusb_strerror(ret));
@@ -271,4 +272,19 @@ int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
 	}
 
 	return transferred;
+}
+
+/*
+ * Write to USB (thread-safe)
+ */
+int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
+			size_t len, int timeout_ms)
+{
+	int ret;
+
+	pthread_mutex_lock(&usb->write_lock);
+	ret = carlinkit_usb_write_locked(usb, data, len, timeout_ms);
+	pthread_mutex_unlock(&usb->write_lock);
+
+	return ret;
 }

@@ -52,8 +52,12 @@ int carlinkit_send_header(struct carlinkit_ctx *ctx, uint32_t type,
 	carlinkit_set_length(&hdr, length);
 	carlinkit_set_type(&hdr, type);
 
-	ret = carlinkit_usb_write(&ctx->usb, (uint8_t *)&hdr, sizeof(hdr),
-				  ctx->config.timeouts.usb_write_ms);
+	pthread_mutex_lock(&ctx->usb.write_lock);
+	ret = carlinkit_usb_write_locked(&ctx->usb, (uint8_t *)&hdr,
+					 sizeof(hdr),
+					 ctx->config.timeouts.usb_write_ms);
+	pthread_mutex_unlock(&ctx->usb.write_lock);
+
 	if (ret < 0) {
 		carlinkit_stats_usb_write_error(&ctx->stats);
 		return ret;
@@ -74,7 +78,7 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 	bool allocated = false;
 	int ret;
 
-	/* Use pre-allocated send buffer when possible (write_lock serializes access) */
+	/* Use pre-allocated send buffer when possible */
 	if (total <= ctx->send_buf_size) {
 		buf = ctx->send_buf;
 	} else {
@@ -92,8 +96,16 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 	if (len > 0 && data)
 		memcpy(buf + sizeof(*hdr), data, len);
 
-	ret = carlinkit_usb_write(&ctx->usb, buf, total,
-				  ctx->config.timeouts.usb_write_ms);
+	/*
+	 * Lock around both buffer prep and USB write to prevent concurrent
+	 * callers from corrupting the shared send_buf.
+	 */
+	pthread_mutex_lock(&ctx->usb.write_lock);
+
+	ret = carlinkit_usb_write_locked(&ctx->usb, buf, total,
+					 ctx->config.timeouts.usb_write_ms);
+
+	pthread_mutex_unlock(&ctx->usb.write_lock);
 
 	if (allocated)
 		free(buf);
