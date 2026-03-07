@@ -22,7 +22,7 @@ A C library for communicating with Carlinkit USB dongles (CPC200-CCPA, CPC200-Au
 
 ## Requirements
 
-- Linux (tested on Ubuntu, Raspberry Pi OS)
+- Linux (tested on Arch Linux, Ubuntu, Raspberry Pi OS)
 - libusb-1.0
 - CMake 3.10+
 - pthread
@@ -88,8 +88,8 @@ int main(void)
 
     /* Optional settings */
     config.box_name = "MyCarPlay";  /* Device name shown on phone */
-    config.screen_dpi = 160;
-    config.timeouts.heartbeat_ms = 5000;  /* 0 to disable */
+    config.screen_dpi = 200;
+    config.timeouts.heartbeat_ms = 2000;  /* 0 to disable */
 
     /* Initialize library */
     carlinkit_init();
@@ -141,15 +141,15 @@ config.display.fps = 60;         /* 1-60 */
 
 /* Device settings */
 config.box_name = "MyCarPlay";   /* Name shown on phone (default: CarlinKit) */
-config.screen_dpi = 160;         /* Screen DPI (default: 160) */
+config.screen_dpi = 200;         /* Screen DPI (default: 200) */
 config.night_mode = false;
 config.left_hand_drive = false;
 
 /* Timeout settings (milliseconds) */
-config.timeouts.usb_read_ms = 1000;
-config.timeouts.usb_write_ms = 1000;
-config.timeouts.connect_ms = 10000;
-config.timeouts.heartbeat_ms = 5000;  /* 0 to disable */
+config.timeouts.usb_read_ms = 100;     /* default: 100 */
+config.timeouts.usb_write_ms = 1000;   /* default: 1000 */
+config.timeouts.connect_ms = 10000;    /* default: 10000 */
+config.timeouts.heartbeat_ms = 2000;   /* default: 2000, 0 to disable */
 
 /* Validate configuration */
 int ret = carlinkit_config_validate(&config);

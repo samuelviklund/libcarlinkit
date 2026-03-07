@@ -209,7 +209,7 @@ struct carlinkit_timeout_config {
 	int usb_read_ms;  /* USB read timeout (default: 1000) */
 	int usb_write_ms; /* USB write timeout (default: 1000) */
 	int connect_ms;	  /* Connection timeout (default: 10000) */
-	int heartbeat_ms; /* Heartbeat interval (default: 5000, 0=disable) */
+	int heartbeat_ms; /* Heartbeat interval (default: 2000, 0=disable) */
 };
 
 /*
@@ -219,7 +219,7 @@ struct carlinkit_config {
 	struct carlinkit_display_config display;
 	struct carlinkit_timeout_config timeouts;
 	const char *box_name; /* Device name (default: "CarlinKit") */
-	uint32_t screen_dpi;  /* Screen DPI (default: 160) */
+	uint32_t screen_dpi;  /* Screen DPI (default: 200) */
 	bool night_mode;
 	bool left_hand_drive;
 };
