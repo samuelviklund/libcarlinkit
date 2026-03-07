@@ -14,8 +14,8 @@
 /*
  * Process video data
  */
-int carlinkit_process_video(struct carlinkit_ctx *ctx,
-			    const uint8_t *data, size_t len)
+int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
+			    size_t len)
 {
 	struct carlinkit_video_header *vhdr;
 	const uint8_t *video_data;
@@ -43,9 +43,8 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx,
 	if (video_len == 0)
 		return CARLINKIT_OK;
 
-	log_trace("video: %ux%u flags=%u len=%zu",
-		  le32toh(vhdr->width), le32toh(vhdr->height),
-		  le32toh(vhdr->flags), video_len);
+	log_trace("video: %ux%u flags=%u len=%zu", le32toh(vhdr->width),
+		  le32toh(vhdr->height), le32toh(vhdr->flags), video_len);
 
 	/* Update statistics */
 	carlinkit_stats_video_frame(&ctx->stats, video_len);
@@ -80,8 +79,8 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx,
  * pass through the raw data. The reference implementation doesn't
  * seem to process audio at all.
  */
-int carlinkit_process_audio(struct carlinkit_ctx *ctx,
-			    const uint8_t *data, size_t len)
+int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
+			    size_t len)
 {
 	struct carlinkit_audio_header *ahdr;
 	struct carlinkit_audio_info info;
@@ -94,7 +93,7 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx,
 	/* Audio packet has 12-byte header before PCM data */
 	if (len < sizeof(*ahdr)) {
 		log_warn("audio packet too short: %zu", len);
-		return CARLINKIT_OK;  /* Don't fail on audio issues */
+		return CARLINKIT_OK; /* Don't fail on audio issues */
 	}
 
 	ahdr = (struct carlinkit_audio_header *)data;
@@ -159,8 +158,8 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx,
 	if (pcm_len == 0)
 		return CARLINKIT_OK;
 
-	log_trace("audio: decode_type=%u rate=%u ch=%u len=%zu",
-		  decode_type, info.sample_rate, info.channels, pcm_len);
+	log_trace("audio: decode_type=%u rate=%u ch=%u len=%zu", decode_type,
+		  info.sample_rate, info.channels, pcm_len);
 
 	/* Update statistics */
 	carlinkit_stats_audio_packet(&ctx->stats, pcm_len);
@@ -205,33 +204,44 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 	}
 
 	payload = (struct carlinkit_media_payload *)data;
-	ptr = (const char *)(data + sizeof(*payload));
 
 	memset(&info, 0, sizeof(info));
 	info.duration_ms = le32toh(payload->duration_ms);
 	info.position_ms = le32toh(payload->position_ms);
 	info.is_playing = le32toh(payload->is_playing) != 0;
 
-	/* Extract strings */
-	if (le32toh(payload->title_len) > 0 &&
-	    sizeof(*payload) + le32toh(payload->title_len) <= len) {
+	/* Extract strings with bounds checking */
+	uint32_t title_len = le32toh(payload->title_len);
+	uint32_t artist_len = le32toh(payload->artist_len);
+	uint32_t album_len = le32toh(payload->album_len);
+	size_t strings_size = (size_t)title_len + artist_len + album_len;
+	size_t avail = len - sizeof(*payload);
+
+	if (strings_size > avail) {
+		log_warn("media string lengths exceed payload (%zu > %zu)",
+			 strings_size, avail);
+		return CARLINKIT_ERR_PROTOCOL;
+	}
+
+	ptr = (const char *)(data + sizeof(*payload));
+
+	if (title_len > 0) {
 		info.title = ptr;
-		ptr += le32toh(payload->title_len);
+		ptr += title_len;
 	}
 
-	if (le32toh(payload->artist_len) > 0) {
+	if (artist_len > 0) {
 		info.artist = ptr;
-		ptr += le32toh(payload->artist_len);
+		ptr += artist_len;
 	}
 
-	if (le32toh(payload->album_len) > 0) {
+	if (album_len > 0) {
 		info.album = ptr;
 	}
 
-	log_debug("media: %s - %s (%u/%u ms)",
-		  info.artist ? info.artist : "?",
-		  info.title ? info.title : "?",
-		  info.position_ms, info.duration_ms);
+	log_debug("media: %s - %s (%u/%u ms)", info.artist ? info.artist : "?",
+		  info.title ? info.title : "?", info.position_ms,
+		  info.duration_ms);
 
 	if (ctx->async_mode && ctx->callbacks.on_media) {
 		ctx->callbacks.on_media(ctx, &info, ctx->callbacks.user_data);
@@ -240,9 +250,12 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 		msg.media.duration_ms = info.duration_ms;
 		msg.media.position_ms = info.position_ms;
 		msg.media.is_playing = info.is_playing;
-		msg.media.title = info.title ? strdup(info.title) : NULL;
-		msg.media.artist = info.artist ? strdup(info.artist) : NULL;
-		msg.media.album = info.album ? strdup(info.album) : NULL;
+		msg.media.title =
+			info.title ? strndup(info.title, title_len) : NULL;
+		msg.media.artist =
+			info.artist ? strndup(info.artist, artist_len) : NULL;
+		msg.media.album =
+			info.album ? strndup(info.album, album_len) : NULL;
 
 		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
 		if (ret != CARLINKIT_OK) {
@@ -259,8 +272,8 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 /*
  * Process phone type message
  */
-static int process_phone_type(struct carlinkit_ctx *ctx,
-			      const uint8_t *data, size_t len)
+static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
+			      size_t len)
 {
 	enum carlinkit_phone_type type;
 	struct carlinkit_msg msg;
@@ -330,9 +343,9 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		pthread_mutex_lock(&ctx->state_lock);
 		ctx->phone_type = CARLINKIT_PHONE_NONE;
 		pthread_mutex_unlock(&ctx->state_lock);
-		
+
 		if (ctx->async_mode && ctx->callbacks.on_phone) {
-			ctx->callbacks.on_phone(ctx, CARLINKIT_PHONE_NONE, 
+			ctx->callbacks.on_phone(ctx, CARLINKIT_PHONE_NONE,
 						ctx->callbacks.user_data);
 		} else if (!ctx->async_mode) {
 			struct carlinkit_msg msg;
@@ -409,7 +422,8 @@ void *carlinkit_reader_thread(void *arg)
 		}
 		if (ret == CARLINKIT_ERR_USB_DISCONNECTED) {
 			log_error("USB disconnected");
-			carlinkit_handle_disconnect(ctx, CARLINKIT_DISCONNECT_UNPLUGGED);
+			carlinkit_handle_disconnect(
+				ctx, CARLINKIT_DISCONNECT_UNPLUGGED);
 			break;
 		}
 		if (ret != CARLINKIT_OK) {
@@ -420,8 +434,8 @@ void *carlinkit_reader_thread(void *arg)
 
 			if (consecutive_errors >= 10) {
 				log_error("too many consecutive errors");
-				carlinkit_handle_disconnect(ctx,
-							    CARLINKIT_DISCONNECT_USB_ERROR);
+				carlinkit_handle_disconnect(
+					ctx, CARLINKIT_DISCONNECT_USB_ERROR);
 				break;
 			}
 			continue;
@@ -441,13 +455,13 @@ void *carlinkit_reader_thread(void *arg)
 				}
 			}
 
-			ret = carlinkit_recv_payload(ctx, payload,
-						     carlinkit_get_length(&hdr),
-						     ctx->config.timeouts.usb_read_ms);
+			ret = carlinkit_recv_payload(
+				ctx, payload, carlinkit_get_length(&hdr),
+				ctx->config.timeouts.usb_read_ms);
 			if (ret == CARLINKIT_ERR_USB_DISCONNECTED) {
 				log_error("USB disconnected during payload");
-				carlinkit_handle_disconnect(ctx,
-							    CARLINKIT_DISCONNECT_UNPLUGGED);
+				carlinkit_handle_disconnect(
+					ctx, CARLINKIT_DISCONNECT_UNPLUGGED);
 				break;
 			}
 			if (ret != CARLINKIT_OK) {
@@ -495,7 +509,7 @@ void *carlinkit_heartbeat_thread(void *arg)
 
 	while (atomic_load(&ctx->heartbeat_running)) {
 		/* Sleep in short intervals to allow quick shutdown */
-		usleep(100 * 1000);  /* 100ms */
+		usleep(100 * 1000); /* 100ms */
 		elapsed_ms += 100;
 
 		if (!atomic_load(&ctx->heartbeat_running))
@@ -507,7 +521,8 @@ void *carlinkit_heartbeat_thread(void *arg)
 
 			ret = carlinkit_send_heartbeat(ctx);
 			if (ret != CARLINKIT_OK) {
-				log_warn("heartbeat failed: %s", carlinkit_strerror(ret));
+				log_warn("heartbeat failed: %s",
+					 carlinkit_strerror(ret));
 				carlinkit_stats_usb_write_error(&ctx->stats);
 				/* Continue trying */
 			} else {

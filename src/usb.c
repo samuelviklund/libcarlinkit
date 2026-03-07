@@ -135,10 +135,9 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 
 	/* Open device */
 	ret = libusb_open(found, &usb->handle);
-	libusb_unref_device(found);
-
 	if (ret < 0) {
 		log_error("failed to open device: %s", libusb_strerror(ret));
+		libusb_unref_device(found);
 		return CARLINKIT_ERR_USB;
 	}
 
@@ -152,7 +151,8 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 	}
 
 	/* Find endpoints */
-	ret = find_endpoints(usb, found);
+	ret = find_endpoints(usb, libusb_get_device(usb->handle));
+	libusb_unref_device(found);
 	if (ret != CARLINKIT_OK) {
 		libusb_close(usb->handle);
 		usb->handle = NULL;
@@ -162,7 +162,8 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 	/* Claim interface */
 	ret = libusb_claim_interface(usb->handle, usb->interface);
 	if (ret < 0) {
-		log_error("failed to claim interface: %s", libusb_strerror(ret));
+		log_error("failed to claim interface: %s",
+			  libusb_strerror(ret));
 		libusb_close(usb->handle);
 		usb->handle = NULL;
 		return CARLINKIT_ERR_USB;
@@ -218,8 +219,8 @@ static int map_libusb_error(int err)
 /*
  * Read from USB
  */
-int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data,
-		       size_t len, int timeout_ms)
+int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
+		       int timeout_ms)
 {
 	int transferred;
 	int ret;
@@ -227,8 +228,8 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data,
 	if (!usb || !usb->handle || !data)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	ret = libusb_bulk_transfer(usb->handle, usb->ep_in,
-				   data, len, &transferred, timeout_ms);
+	ret = libusb_bulk_transfer(usb->handle, usb->ep_in, data, len,
+				   &transferred, timeout_ms);
 
 	if (ret < 0) {
 		if (ret != LIBUSB_ERROR_TIMEOUT) {
@@ -254,9 +255,8 @@ int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
 
 	pthread_mutex_lock(&usb->write_lock);
 
-	ret = libusb_bulk_transfer(usb->handle, usb->ep_out,
-				   (uint8_t *)data, len, &transferred,
-				   timeout_ms);
+	ret = libusb_bulk_transfer(usb->handle, usb->ep_out, (uint8_t *)data,
+				   len, &transferred, timeout_ms);
 
 	pthread_mutex_unlock(&usb->write_lock);
 

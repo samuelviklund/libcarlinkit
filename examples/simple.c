@@ -26,7 +26,7 @@ static void setup_signals(void)
 {
 	struct sigaction sa;
 	sa.sa_handler = signal_handler;
-	sa.sa_flags = 0;  /* No SA_RESTART - allow interruption */
+	sa.sa_flags = 0; /* No SA_RESTART - allow interruption */
 	sigemptyset(&sa.sa_mask);
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
@@ -35,11 +35,8 @@ static void setup_signals(void)
 /*
  * Video callback - called for each H.264 NAL unit
  */
-static void on_video(struct carlinkit_ctx *ctx,
-		     const uint8_t *nal_data,
-		     size_t nal_len,
-		     uint8_t nal_type,
-		     void *user)
+static void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
+		     size_t nal_len, uint8_t nal_type, void *user)
 {
 	static unsigned long frame_count = 0;
 
@@ -61,9 +58,7 @@ static void on_video(struct carlinkit_ctx *ctx,
  */
 static void on_audio(struct carlinkit_ctx *ctx,
 		     const struct carlinkit_audio_info *info,
-		     const uint8_t *pcm_data,
-		     size_t pcm_len,
-		     void *user)
+		     const uint8_t *pcm_data, size_t pcm_len, void *user)
 {
 	static unsigned long packet_count = 0;
 
@@ -75,15 +70,11 @@ static void on_audio(struct carlinkit_ctx *ctx,
 
 	/* Print stats periodically */
 	if (packet_count % 100 == 0) {
-		const char *channel_names[] = {
-			"Media", "Navigation", "Siri", "Phone"
-		};
+		const char *channel_names[] = { "Media", "Navigation", "Siri",
+						"Phone" };
 		printf("Audio: %lu packets (%s, %uHz, %uch, %zu bytes)\n",
-		       packet_count,
-		       channel_names[info->channel],
-		       info->sample_rate,
-		       info->channels,
-		       pcm_len);
+		       packet_count, channel_names[info->channel],
+		       info->sample_rate, info->channels, pcm_len);
 	}
 }
 
@@ -91,8 +82,7 @@ static void on_audio(struct carlinkit_ctx *ctx,
  * Media info callback - called when now-playing info changes
  */
 static void on_media(struct carlinkit_ctx *ctx,
-		     const struct carlinkit_media_info *info,
-		     void *user)
+		     const struct carlinkit_media_info *info, void *user)
 {
 	(void)ctx;
 	(void)user;
@@ -100,21 +90,18 @@ static void on_media(struct carlinkit_ctx *ctx,
 	printf("Now playing: %s - %s\n",
 	       info->artist ? info->artist : "Unknown",
 	       info->title ? info->title : "Unknown");
-	printf("  Progress: %u/%u ms, %s\n",
-	       info->position_ms, info->duration_ms,
-	       info->is_playing ? "playing" : "paused");
+	printf("  Progress: %u/%u ms, %s\n", info->position_ms,
+	       info->duration_ms, info->is_playing ? "playing" : "paused");
 }
 
 /*
  * State callback - called on state changes
  */
-static void on_state(struct carlinkit_ctx *ctx,
-		     enum carlinkit_state state,
+static void on_state(struct carlinkit_ctx *ctx, enum carlinkit_state state,
 		     void *user)
 {
-	const char *state_names[] = {
-		"Disconnected", "Connecting", "Connected", "Streaming"
-	};
+	const char *state_names[] = { "Disconnected", "Connecting", "Connected",
+				      "Streaming" };
 
 	(void)ctx;
 	(void)user;
@@ -125,13 +112,10 @@ static void on_state(struct carlinkit_ctx *ctx,
 /*
  * Phone callback - called when phone connects/disconnects
  */
-static void on_phone(struct carlinkit_ctx *ctx,
-		     enum carlinkit_phone_type type,
+static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
 		     void *user)
 {
-	const char *type_names[] = {
-		"None", "CarPlay", "Android Auto"
-	};
+	const char *type_names[] = { "None", "CarPlay", "Android Auto" };
 
 	(void)ctx;
 	(void)user;
@@ -143,12 +127,10 @@ static void on_phone(struct carlinkit_ctx *ctx,
  * Disconnect callback - called on unexpected disconnection
  */
 static void on_disconnect(struct carlinkit_ctx *ctx,
-			  enum carlinkit_disconnect_reason reason,
-			  void *user)
+			  enum carlinkit_disconnect_reason reason, void *user)
 {
-	const char *reason_names[] = {
-		"User", "USB Error", "Timeout", "Protocol", "Unplugged"
-	};
+	const char *reason_names[] = { "User", "USB Error", "Timeout",
+				       "Protocol", "Unplugged" };
 
 	(void)ctx;
 	(void)user;
@@ -163,7 +145,8 @@ static void on_disconnect(struct carlinkit_ctx *ctx,
 static void on_hotplug(bool connected, void *user)
 {
 	(void)user;
-	printf("Hotplug: dongle %s\n", connected ? "connected" : "disconnected");
+	printf("Hotplug: dongle %s\n",
+	       connected ? "connected" : "disconnected");
 }
 
 static void print_usage(const char *prog)
@@ -184,7 +167,7 @@ static void print_usage(const char *prog)
 int main(int argc, char *argv[])
 {
 	struct carlinkit_config config;
-	struct carlinkit_callbacks callbacks = {0};
+	struct carlinkit_callbacks callbacks = { 0 };
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_stats stats;
 	int ret;
@@ -259,8 +242,8 @@ int main(int argc, char *argv[])
 	}
 
 	printf("Connecting to dongle...\n");
-	printf("  Resolution: %ux%u@%u\n",
-	       config.display.width, config.display.height, config.display.fps);
+	printf("  Resolution: %ux%u@%u\n", config.display.width,
+	       config.display.height, config.display.fps);
 	if (config.box_name)
 		printf("  Box name: %s\n", config.box_name);
 
@@ -303,7 +286,7 @@ int main(int argc, char *argv[])
 	while (running) {
 		/* Sleep in short intervals to respond quickly to Ctrl+C */
 		for (int i = 0; i < 50 && running; i++)
-			usleep(100000);  /* 100ms, total 5 seconds */
+			usleep(100000); /* 100ms, total 5 seconds */
 
 		if (!running)
 			break;

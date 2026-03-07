@@ -82,6 +82,17 @@ int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 
 	pthread_mutex_lock(&queue->lock);
 
+	/* Drop oldest message if queue is full */
+	if (queue->count >= CARLINKIT_QUEUE_MAX_SIZE && queue->head) {
+		struct carlinkit_msg_node *old = queue->head;
+		queue->head = old->next;
+		if (!queue->head)
+			queue->tail = NULL;
+		queue->count--;
+		carlinkit_msg_free(&old->msg);
+		free(old);
+	}
+
 	if (queue->tail) {
 		queue->tail->next = node;
 		queue->tail = node;
@@ -112,7 +123,8 @@ int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
 	/* Wait for message */
 	if (timeout_ms < 0) {
 		while (!queue->head) {
-			ret = pthread_cond_wait(&queue->not_empty, &queue->lock);
+			ret = pthread_cond_wait(&queue->not_empty,
+						&queue->lock);
 			if (ret != 0) {
 				pthread_mutex_unlock(&queue->lock);
 				return CARLINKIT_ERR_THREAD;

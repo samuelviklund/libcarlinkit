@@ -8,7 +8,8 @@
 
 #include "internal.h"
 
-#define NAL_PARSER_INITIAL_SIZE	(256 * 1024)
+#define NAL_PARSER_INITIAL_SIZE	     (256 * 1024)
+#define NAL_PARSER_COMPACT_THRESHOLD (128 * 1024)
 
 /*
  * Initialize NAL parser
@@ -53,6 +54,22 @@ void carlinkit_nal_parser_reset(struct carlinkit_nal_parser *parser)
 }
 
 /*
+ * Compact buffer by removing consumed data before scan_pos
+ */
+static void nal_parser_compact(struct carlinkit_nal_parser *parser)
+{
+	if (parser->scan_pos == 0)
+		return;
+
+	size_t remaining = parser->buffer_len - parser->scan_pos;
+	if (remaining > 0)
+		memmove(parser->buffer, parser->buffer + parser->scan_pos,
+			remaining);
+	parser->buffer_len = remaining;
+	parser->scan_pos = 0;
+}
+
+/*
  * Find start code at position
  * Returns:
  *  3 if 3-byte start code (00 00 01) found
@@ -69,7 +86,8 @@ static int find_start_code_at(const uint8_t *data, size_t len, size_t pos)
 	}
 
 	if (pos + 3 <= len) {
-		if (data[pos] == 0 && data[pos + 1] == 0 && data[pos + 2] == 1) {
+		if (data[pos] == 0 && data[pos + 1] == 0 &&
+		    data[pos + 2] == 1) {
 			return 3;
 		}
 	}
@@ -108,6 +126,10 @@ int carlinkit_nal_parser_feed(struct carlinkit_nal_parser *parser,
 
 	if (!parser || !data || len == 0)
 		return CARLINKIT_ERR_INVALID_PARAM;
+
+	/* Compact if consumed data exceeds threshold */
+	if (parser->scan_pos >= NAL_PARSER_COMPACT_THRESHOLD)
+		nal_parser_compact(parser);
 
 	/* Grow buffer if needed */
 	if (parser->buffer_len + len > parser->buffer_size) {
@@ -150,20 +172,18 @@ int carlinkit_nal_parser_get_unit(struct carlinkit_nal_parser *parser,
 	size_t start_code_len;
 	size_t nal_start;
 	size_t next_start;
-	size_t consume_len;
 
 	if (!parser || !nal_data || !nal_len || !nal_type)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
 	/* Need at least a start code + 1 byte */
-	if (parser->buffer_len < 4)
+	if (parser->buffer_len - parser->scan_pos < 4)
 		return CARLINKIT_ERR_TIMEOUT;
 
 	/* Find first start code */
 	while (parser->scan_pos < parser->buffer_len) {
-		start_code_len = find_start_code_at(parser->buffer,
-						    parser->buffer_len,
-						    parser->scan_pos);
+		start_code_len = find_start_code_at(
+			parser->buffer, parser->buffer_len, parser->scan_pos);
 		if (start_code_len > 0)
 			break;
 		parser->scan_pos++;
@@ -173,17 +193,6 @@ int carlinkit_nal_parser_get_unit(struct carlinkit_nal_parser *parser,
 	if (parser->scan_pos >= parser->buffer_len ||
 	    find_start_code_at(parser->buffer, parser->buffer_len,
 			       parser->scan_pos) == 0) {
-		/* Discard data before scan_pos (it's garbage) */
-		if (parser->scan_pos > 0 && parser->scan_pos < parser->buffer_len) {
-			memmove(parser->buffer,
-				parser->buffer + parser->scan_pos,
-				parser->buffer_len - parser->scan_pos);
-			parser->buffer_len -= parser->scan_pos;
-			parser->scan_pos = 0;
-		} else if (parser->scan_pos >= parser->buffer_len) {
-			parser->buffer_len = 0;
-			parser->scan_pos = 0;
-		}
 		return CARLINKIT_ERR_TIMEOUT;
 	}
 
@@ -215,17 +224,8 @@ int carlinkit_nal_parser_get_unit(struct carlinkit_nal_parser *parser,
 
 	log_trace("NAL unit: type=%u len=%zu", *nal_type, *nal_len);
 
-	/* Move remaining data to front of buffer */
-	consume_len = next_start;
-	if (consume_len < parser->buffer_len) {
-		memmove(parser->buffer,
-			parser->buffer + consume_len,
-			parser->buffer_len - consume_len);
-		parser->buffer_len -= consume_len;
-	} else {
-		parser->buffer_len = 0;
-	}
-	parser->scan_pos = 0;
+	/* Advance scan position past this NAL (no memmove) */
+	parser->scan_pos = next_start;
 
 	return CARLINKIT_OK;
 }

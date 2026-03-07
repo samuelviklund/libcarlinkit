@@ -42,7 +42,8 @@ void carlinkit_stats_reset(struct carlinkit_stats_internal *stats)
 /*
  * Record video frame
  */
-void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats, size_t bytes)
+void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats,
+				 size_t bytes)
 {
 	uint64_t now;
 	uint64_t elapsed;
@@ -71,7 +72,8 @@ void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats, size_t 
 /*
  * Record audio packet
  */
-void carlinkit_stats_audio_packet(struct carlinkit_stats_internal *stats, size_t bytes)
+void carlinkit_stats_audio_packet(struct carlinkit_stats_internal *stats,
+				  size_t bytes)
 {
 	atomic_fetch_add(&stats->audio_bytes, bytes);
 	atomic_fetch_add(&stats->audio_packets, 1);
@@ -128,6 +130,7 @@ int carlinkit_buffer_pool_init(struct carlinkit_buffer_pool *pool)
 		}
 		pool->buffers[i].size = CARLINKIT_BUFFER_SIZE;
 		pool->buffers[i].len = 0;
+		pool->buffers[i].is_pooled = true;
 		atomic_store(&pool->buffers[i].refcount, 0);
 	}
 
@@ -157,8 +160,8 @@ void carlinkit_buffer_pool_free(struct carlinkit_buffer_pool *pool)
 /*
  * Allocate buffer from pool
  */
-struct carlinkit_buffer *carlinkit_buffer_alloc(struct carlinkit_buffer_pool *pool,
-						size_t min_size)
+struct carlinkit_buffer *
+carlinkit_buffer_alloc(struct carlinkit_buffer_pool *pool, size_t min_size)
 {
 	struct carlinkit_buffer *buf = NULL;
 	int i;
@@ -172,7 +175,8 @@ struct carlinkit_buffer *carlinkit_buffer_alloc(struct carlinkit_buffer_pool *po
 
 			/* Resize if needed */
 			if (buf->size < min_size) {
-				uint8_t *new_data = realloc(buf->data, min_size);
+				uint8_t *new_data =
+					realloc(buf->data, min_size);
 				if (!new_data) {
 					buf = NULL;
 					break;
@@ -203,6 +207,7 @@ struct carlinkit_buffer *carlinkit_buffer_alloc(struct carlinkit_buffer_pool *po
 		}
 		buf->size = min_size;
 		buf->len = 0;
+		buf->is_pooled = false;
 		atomic_store(&buf->refcount, 1);
 	}
 
@@ -227,14 +232,9 @@ void carlinkit_buffer_unref(struct carlinkit_buffer *buf)
 		return;
 
 	if (atomic_fetch_sub(&buf->refcount, 1) == 1) {
-		/* Check if this is a pool buffer or dynamic */
-		/* Pool buffers have their refcount reset to 0 but data stays */
-		/* Dynamic buffers need to be freed */
-
-		/* For simplicity, we don't track which pool a buffer belongs to,
-		 * so dynamic buffers will leak. In a production implementation,
-		 * we'd need to track the pool pointer or use a flag.
-		 * For now, pool buffers just have refcount go to 0 and are reused.
-		 */
+		if (!buf->is_pooled) {
+			free(buf->data);
+			free(buf);
+		}
 	}
 }

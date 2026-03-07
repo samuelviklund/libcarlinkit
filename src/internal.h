@@ -19,45 +19,48 @@
 /*
  * Default timeout values (milliseconds)
  */
-#define CARLINKIT_DEFAULT_USB_READ_TIMEOUT	100
-#define CARLINKIT_DEFAULT_USB_WRITE_TIMEOUT	1000
-#define CARLINKIT_DEFAULT_CONNECT_TIMEOUT	10000
-#define CARLINKIT_DEFAULT_HEARTBEAT_INTERVAL	2000
+#define CARLINKIT_DEFAULT_USB_READ_TIMEOUT   100
+#define CARLINKIT_DEFAULT_USB_WRITE_TIMEOUT  1000
+#define CARLINKIT_DEFAULT_CONNECT_TIMEOUT    10000
+#define CARLINKIT_DEFAULT_HEARTBEAT_INTERVAL 2000
 
 /*
  * Configuration limits
  */
-#define CARLINKIT_MIN_WIDTH		320
-#define CARLINKIT_MAX_WIDTH		1920
-#define CARLINKIT_MIN_HEIGHT		240
-#define CARLINKIT_MAX_HEIGHT		1080
-#define CARLINKIT_MIN_FPS		1
-#define CARLINKIT_MAX_FPS		60
+#define CARLINKIT_MIN_WIDTH  320
+#define CARLINKIT_MAX_WIDTH  1920
+#define CARLINKIT_MIN_HEIGHT 240
+#define CARLINKIT_MAX_HEIGHT 1080
+#define CARLINKIT_MIN_FPS    1
+#define CARLINKIT_MAX_FPS    60
 
 /*
  * Buffer pool configuration
  */
-#define CARLINKIT_BUFFER_POOL_SIZE	16
-#define CARLINKIT_BUFFER_SIZE		(64 * 1024)
+#define CARLINKIT_BUFFER_POOL_SIZE 16
+#define CARLINKIT_BUFFER_SIZE	   (64 * 1024)
 
 /*
  * FPS calculation window
  */
-#define CARLINKIT_FPS_WINDOW_MS		1000
+#define CARLINKIT_FPS_WINDOW_MS 1000
 
 /*
  * Logging macros
  */
-#define log_error(fmt, ...) \
-	carlinkit_log_internal(CARLINKIT_LOG_ERROR, __func__, fmt, ##__VA_ARGS__)
+#define log_error(fmt, ...)                                        \
+	carlinkit_log_internal(CARLINKIT_LOG_ERROR, __func__, fmt, \
+			       ##__VA_ARGS__)
 #define log_warn(fmt, ...) \
 	carlinkit_log_internal(CARLINKIT_LOG_WARN, __func__, fmt, ##__VA_ARGS__)
 #define log_info(fmt, ...) \
 	carlinkit_log_internal(CARLINKIT_LOG_INFO, __func__, fmt, ##__VA_ARGS__)
-#define log_debug(fmt, ...) \
-	carlinkit_log_internal(CARLINKIT_LOG_DEBUG, __func__, fmt, ##__VA_ARGS__)
-#define log_trace(fmt, ...) \
-	carlinkit_log_internal(CARLINKIT_LOG_TRACE, __func__, fmt, ##__VA_ARGS__)
+#define log_debug(fmt, ...)                                        \
+	carlinkit_log_internal(CARLINKIT_LOG_DEBUG, __func__, fmt, \
+			       ##__VA_ARGS__)
+#define log_trace(fmt, ...)                                        \
+	carlinkit_log_internal(CARLINKIT_LOG_TRACE, __func__, fmt, \
+			       ##__VA_ARGS__)
 
 void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 			    const char *fmt, ...)
@@ -66,7 +69,7 @@ void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 /*
  * Global logging state
  */
-extern enum carlinkit_log_level g_log_level;
+extern _Atomic enum carlinkit_log_level g_log_level;
 extern carlinkit_log_cb g_log_callback;
 extern void *g_log_user;
 extern pthread_mutex_t g_log_lock;
@@ -86,12 +89,12 @@ struct carlinkit_ring {
 
 int carlinkit_ring_init(struct carlinkit_ring *ring, size_t size);
 void carlinkit_ring_free(struct carlinkit_ring *ring);
-size_t carlinkit_ring_write(struct carlinkit_ring *ring,
-			    const uint8_t *data, size_t len);
-size_t carlinkit_ring_read(struct carlinkit_ring *ring,
-			   uint8_t *data, size_t len);
-size_t carlinkit_ring_peek(struct carlinkit_ring *ring,
-			   uint8_t *data, size_t len);
+size_t carlinkit_ring_write(struct carlinkit_ring *ring, const uint8_t *data,
+			    size_t len);
+size_t carlinkit_ring_read(struct carlinkit_ring *ring, uint8_t *data,
+			   size_t len);
+size_t carlinkit_ring_peek(struct carlinkit_ring *ring, uint8_t *data,
+			   size_t len);
 size_t carlinkit_ring_skip(struct carlinkit_ring *ring, size_t len);
 size_t carlinkit_ring_available(struct carlinkit_ring *ring);
 size_t carlinkit_ring_space(struct carlinkit_ring *ring);
@@ -105,6 +108,7 @@ struct carlinkit_buffer {
 	size_t size;
 	size_t len;
 	atomic_int refcount;
+	bool is_pooled;
 };
 
 struct carlinkit_buffer_pool {
@@ -115,8 +119,8 @@ struct carlinkit_buffer_pool {
 
 int carlinkit_buffer_pool_init(struct carlinkit_buffer_pool *pool);
 void carlinkit_buffer_pool_free(struct carlinkit_buffer_pool *pool);
-struct carlinkit_buffer *carlinkit_buffer_alloc(struct carlinkit_buffer_pool *pool,
-						size_t min_size);
+struct carlinkit_buffer *
+carlinkit_buffer_alloc(struct carlinkit_buffer_pool *pool, size_t min_size);
 void carlinkit_buffer_ref(struct carlinkit_buffer *buf);
 void carlinkit_buffer_unref(struct carlinkit_buffer *buf);
 
@@ -135,8 +139,8 @@ struct carlinkit_usb {
 
 int carlinkit_usb_open(struct carlinkit_usb *usb);
 void carlinkit_usb_close(struct carlinkit_usb *usb);
-int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data,
-		       size_t len, int timeout_ms);
+int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
+		       int timeout_ms);
 int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
 			size_t len, int timeout_ms);
 
@@ -147,6 +151,8 @@ struct carlinkit_msg_node {
 	struct carlinkit_msg msg;
 	struct carlinkit_msg_node *next;
 };
+
+#define CARLINKIT_QUEUE_MAX_SIZE 256
 
 struct carlinkit_msg_queue {
 	struct carlinkit_msg_node *head;
@@ -186,8 +192,10 @@ struct carlinkit_stats_internal {
 
 void carlinkit_stats_init(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_reset(struct carlinkit_stats_internal *stats);
-void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats, size_t bytes);
-void carlinkit_stats_audio_packet(struct carlinkit_stats_internal *stats, size_t bytes);
+void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats,
+				 size_t bytes);
+void carlinkit_stats_audio_packet(struct carlinkit_stats_internal *stats,
+				  size_t bytes);
 void carlinkit_stats_usb_read_error(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_usb_write_error(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_protocol_error(struct carlinkit_stats_internal *stats);
@@ -233,6 +241,7 @@ struct carlinkit_ctx {
 	pthread_t heartbeat_thread;
 	atomic_bool reader_running;
 	atomic_bool heartbeat_running;
+	bool heartbeat_created;
 	int stop_pipe[2];
 
 	/* Async mode */
@@ -243,9 +252,10 @@ struct carlinkit_ctx {
 	struct carlinkit_msg_queue msg_queue;
 
 	/* Buffers */
-	struct carlinkit_ring ring;
 	struct carlinkit_buffer_pool buffer_pool;
 	uint8_t *read_buf;
+	uint8_t *send_buf;
+	size_t send_buf_size;
 	struct carlinkit_nal_parser nal_parser;
 
 	/* Statistics */
@@ -261,8 +271,8 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 			   const uint8_t *data, size_t len);
 int carlinkit_recv_header(struct carlinkit_ctx *ctx,
 			  struct carlinkit_header *hdr, int timeout_ms);
-int carlinkit_recv_payload(struct carlinkit_ctx *ctx, uint8_t *data,
-			   size_t len, int timeout_ms);
+int carlinkit_recv_payload(struct carlinkit_ctx *ctx, uint8_t *data, size_t len,
+			   int timeout_ms);
 
 /*
  * Initialization sequence
@@ -277,10 +287,10 @@ int carlinkit_send_heartbeat(struct carlinkit_ctx *ctx);
 int carlinkit_process_message(struct carlinkit_ctx *ctx,
 			      const struct carlinkit_header *hdr,
 			      const uint8_t *payload);
-int carlinkit_process_video(struct carlinkit_ctx *ctx,
-			    const uint8_t *data, size_t len);
-int carlinkit_process_audio(struct carlinkit_ctx *ctx,
-			    const uint8_t *data, size_t len);
+int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
+			    size_t len);
+int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
+			    size_t len);
 
 /*
  * Disconnect handling
@@ -317,8 +327,8 @@ extern int g_init_count;
 /*
  * Utility macros
  */
-#define ARRAY_SIZE(x)	(sizeof(x) / sizeof((x)[0]))
-#define MIN(a, b)	((a) < (b) ? (a) : (b))
-#define MAX(a, b)	((a) > (b) ? (a) : (b))
+#define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
+#define MIN(a, b)     ((a) < (b) ? (a) : (b))
+#define MAX(a, b)     ((a) > (b) ? (a) : (b))
 
 #endif /* CARLINKIT_INTERNAL_H */

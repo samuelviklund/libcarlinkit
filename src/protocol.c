@@ -15,29 +15,29 @@
 /*
  * Configuration "file" names sent during initialization
  */
-#define FILENAME_SCREEN_DPI	"/tmp/screen_dpi"
-#define FILENAME_NIGHT_MODE	"/tmp/night_mode"
-#define FILENAME_HAND_DRIVE	"/tmp/hand_drive_mode"
-#define FILENAME_CHARGE_MODE	"/tmp/charge_mode"
-#define FILENAME_BOX_NAME	"/tmp/box_name"
+#define FILENAME_SCREEN_DPI  "/tmp/screen_dpi"
+#define FILENAME_NIGHT_MODE  "/tmp/night_mode"
+#define FILENAME_HAND_DRIVE  "/tmp/hand_drive_mode"
+#define FILENAME_CHARGE_MODE "/tmp/charge_mode"
+#define FILENAME_BOX_NAME    "/tmp/box_name"
 
 /*
  * Default box name
  */
-#define DEFAULT_BOX_NAME	"CarlinKit"
+#define DEFAULT_BOX_NAME "CarlinKit"
 
 /*
  * Protocol constants for SendOpen message
  */
-#define CARLINKIT_FORMAT_H264		5
-#define CARLINKIT_PACKET_MAX		49152
-#define CARLINKIT_IBOX_VERSION		2
-#define CARLINKIT_PHONE_WORK_MODE	2
+#define CARLINKIT_FORMAT_H264	  5
+#define CARLINKIT_PACKET_MAX	  49152
+#define CARLINKIT_IBOX_VERSION	  2
+#define CARLINKIT_PHONE_WORK_MODE 2
 
 /*
  * Box settings defaults
  */
-#define CARLINKIT_MEDIA_DELAY_MS	300
+#define CARLINKIT_MEDIA_DELAY_MS 300
 
 /*
  * Send message header
@@ -68,13 +68,21 @@ int carlinkit_send_header(struct carlinkit_ctx *ctx, uint32_t type,
 int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 			   const uint8_t *data, size_t len)
 {
-	uint8_t *buf;
 	struct carlinkit_header *hdr;
+	size_t total = sizeof(*hdr) + len;
+	uint8_t *buf;
+	bool allocated = false;
 	int ret;
 
-	buf = malloc(sizeof(*hdr) + len);
-	if (!buf)
-		return CARLINKIT_ERR_NOMEM;
+	/* Use pre-allocated send buffer when possible (write_lock serializes access) */
+	if (total <= ctx->send_buf_size) {
+		buf = ctx->send_buf;
+	} else {
+		buf = malloc(total);
+		if (!buf)
+			return CARLINKIT_ERR_NOMEM;
+		allocated = true;
+	}
 
 	hdr = (struct carlinkit_header *)buf;
 	carlinkit_set_magic(hdr, CARLINKIT_MAGIC);
@@ -84,10 +92,11 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 	if (len > 0 && data)
 		memcpy(buf + sizeof(*hdr), data, len);
 
-	ret = carlinkit_usb_write(&ctx->usb, buf, sizeof(*hdr) + len,
+	ret = carlinkit_usb_write(&ctx->usb, buf, total,
 				  ctx->config.timeouts.usb_write_ms);
 
-	free(buf);
+	if (allocated)
+		free(buf);
 
 	if (ret < 0) {
 		carlinkit_stats_usb_write_error(&ctx->stats);
@@ -103,18 +112,18 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 int carlinkit_recv_header(struct carlinkit_ctx *ctx,
 			  struct carlinkit_header *hdr, int timeout_ms)
 {
+	size_t remaining = sizeof(*hdr);
+	size_t offset = 0;
 	int ret;
 
-	ret = carlinkit_usb_read(&ctx->usb, (uint8_t *)hdr, sizeof(*hdr),
-				 timeout_ms);
+	while (remaining > 0) {
+		ret = carlinkit_usb_read(&ctx->usb, (uint8_t *)hdr + offset,
+					 remaining, timeout_ms);
+		if (ret < 0)
+			return ret;
 
-	if (ret < 0)
-		return ret;
-
-	if (ret != sizeof(*hdr)) {
-		log_error("short header read: %d/%zu", ret, sizeof(*hdr));
-		carlinkit_stats_protocol_error(&ctx->stats);
-		return CARLINKIT_ERR_PROTOCOL;
+		offset += ret;
+		remaining -= ret;
 	}
 
 	/* Validate magic */
@@ -125,8 +134,8 @@ int carlinkit_recv_header(struct carlinkit_ctx *ctx,
 		return CARLINKIT_ERR_PROTOCOL;
 	}
 
-	log_trace("recv header: type=0x%02X len=%u",
-		  carlinkit_get_type(hdr), carlinkit_get_length(hdr));
+	log_trace("recv header: type=0x%02X len=%u", carlinkit_get_type(hdr),
+		  carlinkit_get_length(hdr));
 
 	return CARLINKIT_OK;
 }
@@ -134,8 +143,8 @@ int carlinkit_recv_header(struct carlinkit_ctx *ctx,
 /*
  * Receive payload
  */
-int carlinkit_recv_payload(struct carlinkit_ctx *ctx, uint8_t *data,
-			   size_t len, int timeout_ms)
+int carlinkit_recv_payload(struct carlinkit_ctx *ctx, uint8_t *data, size_t len,
+			   int timeout_ms)
 {
 	size_t remaining = len;
 	size_t offset = 0;
@@ -175,8 +184,8 @@ static int send_config_file(struct carlinkit_ctx *ctx, const char *filename,
 	size_t offset;
 	int ret;
 
-	filename_len = strlen(filename) + 1;  /* Include null terminator */
-	
+	filename_len = strlen(filename) + 1; /* Include null terminator */
+
 	/* Calculate total: name_len(4) + filename + content_len(4) + content */
 	total_len = 4 + filename_len + 4 + content_size;
 
@@ -208,7 +217,8 @@ static int send_config_file(struct carlinkit_ctx *ctx, const char *filename,
 	free(buf);
 
 	if (ret == CARLINKIT_OK)
-		log_debug("sent config file: %s (%zu bytes)", filename, content_size);
+		log_debug("sent config file: %s (%zu bytes)", filename,
+			  content_size);
 
 	return ret;
 }
@@ -249,16 +259,14 @@ int carlinkit_send_config(struct carlinkit_ctx *ctx)
 	cfg.ibox_version = htole32(CARLINKIT_IBOX_VERSION);
 	cfg.phone_work_mode = htole32(CARLINKIT_PHONE_WORK_MODE);
 
-	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_OPEN,
-				     (uint8_t *)&cfg, sizeof(cfg));
+	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_OPEN, (uint8_t *)&cfg,
+				     sizeof(cfg));
 
 	if (ret != CARLINKIT_OK)
 		return ret;
 
-	log_info("sent config: %ux%u@%u",
-		 ctx->config.display.width,
-		 ctx->config.display.height,
-		 ctx->config.display.fps);
+	log_info("sent config: %ux%u@%u", ctx->config.display.width,
+		 ctx->config.display.height, ctx->config.display.fps);
 
 	return CARLINKIT_OK;
 }
@@ -352,7 +360,8 @@ int carlinkit_init_sequence(struct carlinkit_ctx *ctx)
 		log_warn("failed to send charge mode");
 
 	/* 6. Send box name as file */
-	box_name = ctx->config.box_name ? ctx->config.box_name : DEFAULT_BOX_NAME;
+	box_name =
+		ctx->config.box_name ? ctx->config.box_name : DEFAULT_BOX_NAME;
 	ret = send_config_string(ctx, FILENAME_BOX_NAME, box_name);
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send box name");
@@ -404,8 +413,7 @@ int carlinkit_send_command(struct carlinkit_ctx *ctx, uint32_t command)
 /*
  * Send touch event
  */
-int carlinkit_send_touch(struct carlinkit_ctx *ctx,
-			 uint32_t x, uint32_t y,
+int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x, uint32_t y,
 			 enum carlinkit_touch_action action)
 {
 	struct carlinkit_touch_payload touch;
@@ -422,8 +430,10 @@ int carlinkit_send_touch(struct carlinkit_ctx *ctx,
 	norm_y = (y * 10000) / ctx->config.display.height;
 
 	/* Clamp to valid range */
-	if (norm_x > 10000) norm_x = 10000;
-	if (norm_y > 10000) norm_y = 10000;
+	if (norm_x > 10000)
+		norm_x = 10000;
+	if (norm_y > 10000)
+		norm_y = 10000;
 
 	touch.action = htole32(action);
 	touch.x = htole32(norm_x);
@@ -470,7 +480,8 @@ int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 		pts[i].y = htole32(points[i].y);
 	}
 
-	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_TOUCH, buf, buf_size);
+	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_MULTITOUCH, buf,
+				     buf_size);
 
 	free(buf);
 
@@ -480,8 +491,7 @@ int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 /*
  * Send key event
  */
-int carlinkit_send_key(struct carlinkit_ctx *ctx,
-		       enum carlinkit_key key,
+int carlinkit_send_key(struct carlinkit_ctx *ctx, enum carlinkit_key key,
 		       enum carlinkit_key_action action)
 {
 	uint32_t payload[2];
@@ -545,10 +555,8 @@ int carlinkit_disconnect_phone(struct carlinkit_ctx *ctx)
 /*
  * Send microphone audio
  */
-int carlinkit_send_audio(struct carlinkit_ctx *ctx,
-			 const uint8_t *pcm_data,
-			 size_t pcm_len,
-			 uint32_t sample_rate)
+int carlinkit_send_audio(struct carlinkit_ctx *ctx, const uint8_t *pcm_data,
+			 size_t pcm_len, uint32_t sample_rate)
 {
 	struct carlinkit_audio_header ahdr;
 	uint8_t *buf;
@@ -566,18 +574,34 @@ int carlinkit_send_audio(struct carlinkit_ctx *ctx,
 	if (!buf)
 		return CARLINKIT_ERR_NOMEM;
 
-	/* Audio header format from node-carplay SendAudio:
-	 * decodeType=5 (16kHz mono), volume=0.0, audioType=3
-	 */
-	ahdr.decode_type = htole32(5);  /* 16kHz mono */
+	/* Map sample rate to decode type (from node-carplay decodeTypeMap) */
+	switch (sample_rate) {
+	case 8000:
+		ahdr.decode_type = htole32(3); /* 8kHz mono */
+		break;
+	case 16000:
+		ahdr.decode_type = htole32(5); /* 16kHz mono */
+		break;
+	case 24000:
+		ahdr.decode_type = htole32(6); /* 24kHz mono */
+		break;
+	case 44100:
+		ahdr.decode_type = htole32(1); /* 44.1kHz stereo */
+		break;
+	case 48000:
+		ahdr.decode_type = htole32(4); /* 48kHz stereo */
+		break;
+	default:
+		ahdr.decode_type = htole32(5); /* default: 16kHz mono */
+		break;
+	}
 	ahdr.volume = 0.0f;
 	ahdr.audio_type = htole32(3);
 
 	memcpy(buf, &ahdr, sizeof(ahdr));
 	memcpy(buf + sizeof(ahdr), pcm_data, pcm_len);
 
-	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_AUDIO,
-				     buf, buf_size);
+	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_AUDIO, buf, buf_size);
 
 	free(buf);
 

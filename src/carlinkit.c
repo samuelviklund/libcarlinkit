@@ -24,7 +24,7 @@ pthread_mutex_t g_init_lock = PTHREAD_MUTEX_INITIALIZER;
 int g_init_count;
 
 /* Logging state */
-enum carlinkit_log_level g_log_level = CARLINKIT_LOG_INFO;
+_Atomic enum carlinkit_log_level g_log_level = CARLINKIT_LOG_INFO;
 carlinkit_log_cb g_log_callback;
 void *g_log_user;
 pthread_mutex_t g_log_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -36,24 +36,24 @@ static const struct {
 	int code;
 	const char *msg;
 } error_table[] = {
-	{ CARLINKIT_OK,			"Success" },
-	{ CARLINKIT_ERR_NOMEM,		"Out of memory" },
-	{ CARLINKIT_ERR_INVALID_PARAM,	"Invalid parameter" },
-	{ CARLINKIT_ERR_NOT_FOUND,	"Dongle not found" },
-	{ CARLINKIT_ERR_BUSY,		"Device busy" },
-	{ CARLINKIT_ERR_TIMEOUT,	"Operation timed out" },
-	{ CARLINKIT_ERR_IO,		"I/O error" },
-	{ CARLINKIT_ERR_PROTOCOL,	"Protocol error" },
-	{ CARLINKIT_ERR_NOT_CONNECTED,	"Not connected" },
+	{ CARLINKIT_OK, "Success" },
+	{ CARLINKIT_ERR_NOMEM, "Out of memory" },
+	{ CARLINKIT_ERR_INVALID_PARAM, "Invalid parameter" },
+	{ CARLINKIT_ERR_NOT_FOUND, "Dongle not found" },
+	{ CARLINKIT_ERR_BUSY, "Device busy" },
+	{ CARLINKIT_ERR_TIMEOUT, "Operation timed out" },
+	{ CARLINKIT_ERR_IO, "I/O error" },
+	{ CARLINKIT_ERR_PROTOCOL, "Protocol error" },
+	{ CARLINKIT_ERR_NOT_CONNECTED, "Not connected" },
 	{ CARLINKIT_ERR_ALREADY_CONNECTED, "Already connected" },
-	{ CARLINKIT_ERR_USB,		"USB error" },
-	{ CARLINKIT_ERR_ASSET_MISSING,	"Asset file missing" },
-	{ CARLINKIT_ERR_ASSET_READ,	"Failed to read asset" },
-	{ CARLINKIT_ERR_THREAD,		"Thread error" },
-	{ CARLINKIT_ERR_PIPE,		"Pipe error" },
-	{ CARLINKIT_ERR_INTERRUPTED,	"Operation interrupted" },
+	{ CARLINKIT_ERR_USB, "USB error" },
+	{ CARLINKIT_ERR_ASSET_MISSING, "Asset file missing" },
+	{ CARLINKIT_ERR_ASSET_READ, "Failed to read asset" },
+	{ CARLINKIT_ERR_THREAD, "Thread error" },
+	{ CARLINKIT_ERR_PIPE, "Pipe error" },
+	{ CARLINKIT_ERR_INTERRUPTED, "Operation interrupted" },
 	{ CARLINKIT_ERR_USB_DISCONNECTED, "USB device disconnected" },
-	{ CARLINKIT_ERR_CONFIG,		"Invalid configuration" },
+	{ CARLINKIT_ERR_CONFIG, "Invalid configuration" },
 };
 
 /*
@@ -95,7 +95,11 @@ void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 			"NONE", "ERROR", "WARN", "INFO", "DEBUG", "TRACE"
 		};
 		level_str = (level <= CARLINKIT_LOG_TRACE) ?
-			    level_strings[level] : "?";
+				    level_strings[level] :
+				    "?";
+
+		/* Unlock before expensive formatting and I/O */
+		pthread_mutex_unlock(&g_log_lock);
 
 		clock_gettime(CLOCK_REALTIME, &ts);
 		localtime_r(&ts.tv_sec, &tm);
@@ -103,6 +107,7 @@ void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 		fprintf(stderr, "[%02d:%02d:%02d.%03ld] %5s %s: %s\n",
 			tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000,
 			level_str, func, message);
+		return;
 	}
 
 	pthread_mutex_unlock(&g_log_lock);
@@ -161,18 +166,16 @@ const char *carlinkit_strerror(int error)
 /*
  * Version string
  */
+#define STRINGIFY_(x) #x
+#define STRINGIFY(x)  STRINGIFY_(x)
+
+static const char version_string[] =
+	STRINGIFY(CARLINKIT_VERSION_MAJOR) "." STRINGIFY(
+		CARLINKIT_VERSION_MINOR) "." STRINGIFY(CARLINKIT_VERSION_PATCH);
+
 const char *carlinkit_version(void)
 {
-	static char version[32];
-
-	if (!version[0]) {
-		snprintf(version, sizeof(version), "%d.%d.%d",
-			 CARLINKIT_VERSION_MAJOR,
-			 CARLINKIT_VERSION_MINOR,
-			 CARLINKIT_VERSION_PATCH);
-	}
-
-	return version;
+	return version_string;
 }
 
 /*
@@ -194,7 +197,7 @@ void carlinkit_config_init(struct carlinkit_config *config)
 	config->timeouts.connect_ms = CARLINKIT_DEFAULT_CONNECT_TIMEOUT;
 	config->timeouts.heartbeat_ms = CARLINKIT_DEFAULT_HEARTBEAT_INTERVAL;
 
-	config->box_name = NULL;  /* Will use default "CarlinKit" */
+	config->box_name = NULL; /* Will use default "CarlinKit" */
 	config->screen_dpi = 200;
 	config->night_mode = false;
 	config->left_hand_drive = true;
@@ -210,25 +213,22 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 
 	if (config->display.width < CARLINKIT_MIN_WIDTH ||
 	    config->display.width > CARLINKIT_MAX_WIDTH) {
-		log_error("width must be %d-%d (got %u)",
-			  CARLINKIT_MIN_WIDTH, CARLINKIT_MAX_WIDTH,
-			  config->display.width);
+		log_error("width must be %d-%d (got %u)", CARLINKIT_MIN_WIDTH,
+			  CARLINKIT_MAX_WIDTH, config->display.width);
 		return CARLINKIT_ERR_CONFIG;
 	}
 
 	if (config->display.height < CARLINKIT_MIN_HEIGHT ||
 	    config->display.height > CARLINKIT_MAX_HEIGHT) {
-		log_error("height must be %d-%d (got %u)",
-			  CARLINKIT_MIN_HEIGHT, CARLINKIT_MAX_HEIGHT,
-			  config->display.height);
+		log_error("height must be %d-%d (got %u)", CARLINKIT_MIN_HEIGHT,
+			  CARLINKIT_MAX_HEIGHT, config->display.height);
 		return CARLINKIT_ERR_CONFIG;
 	}
 
 	if (config->display.fps < CARLINKIT_MIN_FPS ||
 	    config->display.fps > CARLINKIT_MAX_FPS) {
-		log_error("fps must be %d-%d (got %u)",
-			  CARLINKIT_MIN_FPS, CARLINKIT_MAX_FPS,
-			  config->display.fps);
+		log_error("fps must be %d-%d (got %u)", CARLINKIT_MIN_FPS,
+			  CARLINKIT_MAX_FPS, config->display.fps);
 		return CARLINKIT_ERR_CONFIG;
 	}
 
@@ -352,14 +352,10 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 	ret = libusb_hotplug_register_callback(
 		g_usb_ctx,
 		LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED |
-		LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
-		LIBUSB_HOTPLUG_ENUMERATE,
-		CARLINKIT_USB_VENDOR_ID,
-		LIBUSB_HOTPLUG_MATCH_ANY,
-		LIBUSB_HOTPLUG_MATCH_ANY,
-		hotplug_callback,
-		NULL,
-		&g_hotplug_handle);
+			LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
+		LIBUSB_HOTPLUG_ENUMERATE, CARLINKIT_USB_VENDOR_ID,
+		LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY,
+		hotplug_callback, NULL, &g_hotplug_handle);
 
 	if (ret != LIBUSB_SUCCESS) {
 		log_error("hotplug registration failed: %s",
@@ -443,11 +439,14 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 
 	/* Apply timeout defaults if not set */
 	if (ctx->config.timeouts.usb_read_ms <= 0)
-		ctx->config.timeouts.usb_read_ms = CARLINKIT_DEFAULT_USB_READ_TIMEOUT;
+		ctx->config.timeouts.usb_read_ms =
+			CARLINKIT_DEFAULT_USB_READ_TIMEOUT;
 	if (ctx->config.timeouts.usb_write_ms <= 0)
-		ctx->config.timeouts.usb_write_ms = CARLINKIT_DEFAULT_USB_WRITE_TIMEOUT;
+		ctx->config.timeouts.usb_write_ms =
+			CARLINKIT_DEFAULT_USB_WRITE_TIMEOUT;
 	if (ctx->config.timeouts.connect_ms <= 0)
-		ctx->config.timeouts.connect_ms = CARLINKIT_DEFAULT_CONNECT_TIMEOUT;
+		ctx->config.timeouts.connect_ms =
+			CARLINKIT_DEFAULT_CONNECT_TIMEOUT;
 
 	/* Initialize state */
 	ctx->state = CARLINKIT_STATE_DISCONNECTED;
@@ -467,18 +466,11 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 		goto err_destroy_state_lock;
 	}
 
-	/* Initialize ring buffer */
-	ret = carlinkit_ring_init(&ctx->ring, CARLINKIT_RING_BUFFER_SIZE);
-	if (ret != CARLINKIT_OK) {
-		log_error("failed to init ring buffer");
-		goto err_destroy_write_lock;
-	}
-
 	/* Initialize buffer pool */
 	ret = carlinkit_buffer_pool_init(&ctx->buffer_pool);
 	if (ret != CARLINKIT_OK) {
 		log_error("failed to init buffer pool");
-		goto err_free_ring;
+		goto err_destroy_write_lock;
 	}
 
 	/* Initialize message queue */
@@ -495,11 +487,19 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 		goto err_free_queue;
 	}
 
+	/* Allocate send buffer */
+	ctx->send_buf_size = CARLINKIT_USB_BUFFER_SIZE;
+	ctx->send_buf = malloc(ctx->send_buf_size);
+	if (!ctx->send_buf) {
+		log_error("failed to allocate send buffer");
+		goto err_free_read_buf;
+	}
+
 	/* Initialize NAL parser */
 	ret = carlinkit_nal_parser_init(&ctx->nal_parser);
 	if (ret != CARLINKIT_OK) {
 		log_error("failed to init NAL parser");
-		goto err_free_read_buf;
+		goto err_free_send_buf;
 	}
 
 	/* Initialize statistics */
@@ -509,21 +509,19 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 	ctx->stop_pipe[0] = -1;
 	ctx->stop_pipe[1] = -1;
 
-	log_info("context created: %ux%u@%u",
-		 ctx->config.display.width,
-		 ctx->config.display.height,
-		 ctx->config.display.fps);
+	log_info("context created: %ux%u@%u", ctx->config.display.width,
+		 ctx->config.display.height, ctx->config.display.fps);
 
 	return ctx;
 
+err_free_send_buf:
+	free(ctx->send_buf);
 err_free_read_buf:
 	free(ctx->read_buf);
 err_free_queue:
 	carlinkit_queue_free(&ctx->msg_queue);
 err_free_pool:
 	carlinkit_buffer_pool_free(&ctx->buffer_pool);
-err_free_ring:
-	carlinkit_ring_free(&ctx->ring);
 err_destroy_write_lock:
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 err_destroy_state_lock:
@@ -549,10 +547,10 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 
 	/* Free resources */
 	carlinkit_nal_parser_free(&ctx->nal_parser);
+	free(ctx->send_buf);
 	free(ctx->read_buf);
 	carlinkit_queue_free(&ctx->msg_queue);
 	carlinkit_buffer_pool_free(&ctx->buffer_pool);
-	carlinkit_ring_free(&ctx->ring);
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->box_name);
@@ -712,6 +710,7 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 	carlinkit_stats_reset(&ctx->stats);
 
 	/* Start heartbeat thread FIRST (like reference code) */
+	ctx->heartbeat_created = false;
 	if (ctx->config.timeouts.heartbeat_ms > 0) {
 		atomic_store(&ctx->heartbeat_running, true);
 		ret = pthread_create(&ctx->heartbeat_thread, NULL,
@@ -721,13 +720,15 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 				 strerror(ret));
 			atomic_store(&ctx->heartbeat_running, false);
 			/* Continue without heartbeat */
+		} else {
+			ctx->heartbeat_created = true;
 		}
 	}
 
 	/* Start reader thread */
 	atomic_store(&ctx->reader_running, true);
-	ret = pthread_create(&ctx->reader_thread, NULL,
-			     carlinkit_reader_thread, ctx);
+	ret = pthread_create(&ctx->reader_thread, NULL, carlinkit_reader_thread,
+			     ctx);
 	if (ret != 0) {
 		log_error("failed to create reader thread: %s", strerror(ret));
 		atomic_store(&ctx->reader_running, false);
@@ -740,7 +741,7 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 	}
 
 	/* Give threads time to start */
-	usleep(50000);  /* 50ms */
+	usleep(50000); /* 50ms */
 
 	/* NOW run initialization sequence (after threads are running) */
 	ret = carlinkit_init_sequence(ctx);
@@ -752,7 +753,7 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 	}
 
 	/* Send wifiConnect after 1 second delay (as per node-carplay) */
-	usleep(1000000);  /* 1 second */
+	usleep(1000000); /* 1 second */
 	ret = carlinkit_send_command(ctx, CARLINKIT_CMD_WIFI_CONNECT);
 	if (ret != CARLINKIT_OK) {
 		log_warn("failed to send wifiConnect command");
@@ -789,9 +790,10 @@ int carlinkit_stop(struct carlinkit_ctx *ctx)
 	/* Wait for reader thread */
 	pthread_join(ctx->reader_thread, NULL);
 
-	/* Wait for heartbeat thread if running */
-	if (ctx->config.timeouts.heartbeat_ms > 0) {
+	/* Wait for heartbeat thread if it was created */
+	if (ctx->heartbeat_created) {
 		pthread_join(ctx->heartbeat_thread, NULL);
+		ctx->heartbeat_created = false;
 	}
 
 	/* Close pipe */
@@ -817,8 +819,7 @@ int carlinkit_stop(struct carlinkit_ctx *ctx)
 /*
  * Receive message (sync mode)
  */
-int carlinkit_recv_message(struct carlinkit_ctx *ctx,
-			   struct carlinkit_msg *msg,
+int carlinkit_recv_message(struct carlinkit_ctx *ctx, struct carlinkit_msg *msg,
 			   int timeout_ms)
 {
 	if (!ctx || !msg)
@@ -860,7 +861,8 @@ void carlinkit_msg_free(struct carlinkit_msg *msg)
 /*
  * Get statistics
  */
-int carlinkit_get_stats(struct carlinkit_ctx *ctx, struct carlinkit_stats *stats)
+int carlinkit_get_stats(struct carlinkit_ctx *ctx,
+			struct carlinkit_stats *stats)
 {
 	uint64_t now;
 
@@ -882,7 +884,8 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx, struct carlinkit_stats *stats
 	if (ctx->stats.start_time_ms > 0 && now > ctx->stats.start_time_ms) {
 		uint64_t elapsed = now - ctx->stats.start_time_ms;
 		if (elapsed > 0) {
-			stats->fps_average = (ctx->stats.fps_total_frames * 1000) / elapsed;
+			stats->fps_average =
+				(ctx->stats.fps_total_frames * 1000) / elapsed;
 		}
 	}
 	pthread_mutex_unlock(&ctx->stats.fps_lock);

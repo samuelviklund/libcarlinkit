@@ -88,8 +88,8 @@ static size_t ring_space_unlocked(struct carlinkit_ring *ring)
 /*
  * Write data to ring buffer
  */
-size_t carlinkit_ring_write(struct carlinkit_ring *ring,
-			    const uint8_t *data, size_t len)
+size_t carlinkit_ring_write(struct carlinkit_ring *ring, const uint8_t *data,
+			    size_t len)
 {
 	size_t space;
 	size_t to_end;
@@ -131,8 +131,8 @@ size_t carlinkit_ring_write(struct carlinkit_ring *ring,
 /*
  * Read data from ring buffer
  */
-size_t carlinkit_ring_read(struct carlinkit_ring *ring,
-			   uint8_t *data, size_t len)
+size_t carlinkit_ring_read(struct carlinkit_ring *ring, uint8_t *data,
+			   size_t len)
 {
 	size_t available;
 	size_t to_end;
@@ -174,8 +174,8 @@ size_t carlinkit_ring_read(struct carlinkit_ring *ring,
 /*
  * Peek data without consuming
  */
-size_t carlinkit_ring_peek(struct carlinkit_ring *ring,
-			   uint8_t *data, size_t len)
+size_t carlinkit_ring_peek(struct carlinkit_ring *ring, uint8_t *data,
+			   size_t len)
 {
 	size_t available;
 	size_t to_end;

@@ -38,7 +38,7 @@ static void setup_signals(void)
 {
 	struct sigaction sa;
 	sa.sa_handler = signal_handler;
-	sa.sa_flags = 0;  /* No SA_RESTART - allow interruption */
+	sa.sa_flags = 0; /* No SA_RESTART - allow interruption */
 	sigemptyset(&sa.sa_mask);
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
@@ -47,11 +47,8 @@ static void setup_signals(void)
 /*
  * Video callback - write raw H.264 data to file
  */
-static void on_video(struct carlinkit_ctx *ctx,
-		     const uint8_t *data,
-		     size_t len,
-		     uint8_t nal_type,
-		     void *user)
+static void on_video(struct carlinkit_ctx *ctx, const uint8_t *data, size_t len,
+		     uint8_t nal_type, void *user)
 {
 	struct dump_context *dump = user;
 
@@ -71,9 +68,7 @@ static void on_video(struct carlinkit_ctx *ctx,
  */
 static void on_audio(struct carlinkit_ctx *ctx,
 		     const struct carlinkit_audio_info *info,
-		     const uint8_t *pcm_data,
-		     size_t pcm_len,
-		     void *user)
+		     const uint8_t *pcm_data, size_t pcm_len, void *user)
 {
 	struct dump_context *dump = user;
 
@@ -91,13 +86,11 @@ static void on_audio(struct carlinkit_ctx *ctx,
 /*
  * State callback
  */
-static void on_state(struct carlinkit_ctx *ctx,
-		     enum carlinkit_state state,
+static void on_state(struct carlinkit_ctx *ctx, enum carlinkit_state state,
 		     void *user)
 {
-	const char *state_names[] = {
-		"Disconnected", "Connecting", "Connected", "Streaming"
-	};
+	const char *state_names[] = { "Disconnected", "Connecting", "Connected",
+				      "Streaming" };
 
 	(void)ctx;
 	(void)user;
@@ -108,13 +101,10 @@ static void on_state(struct carlinkit_ctx *ctx,
 /*
  * Phone callback
  */
-static void on_phone(struct carlinkit_ctx *ctx,
-		     enum carlinkit_phone_type type,
+static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
 		     void *user)
 {
-	const char *type_names[] = {
-		"None", "CarPlay", "Android Auto"
-	};
+	const char *type_names[] = { "None", "CarPlay", "Android Auto" };
 
 	(void)ctx;
 	(void)user;
@@ -126,12 +116,10 @@ static void on_phone(struct carlinkit_ctx *ctx,
  * Disconnect callback
  */
 static void on_disconnect(struct carlinkit_ctx *ctx,
-			  enum carlinkit_disconnect_reason reason,
-			  void *user)
+			  enum carlinkit_disconnect_reason reason, void *user)
 {
-	const char *reason_names[] = {
-		"User", "USB Error", "Timeout", "Protocol", "Unplugged"
-	};
+	const char *reason_names[] = { "User", "USB Error", "Timeout",
+				       "Protocol", "Unplugged" };
 
 	(void)ctx;
 	(void)user;
@@ -164,9 +152,9 @@ static void print_usage(const char *prog)
 int main(int argc, char *argv[])
 {
 	struct carlinkit_config config;
-	struct carlinkit_callbacks callbacks = {0};
+	struct carlinkit_callbacks callbacks = { 0 };
 	struct carlinkit_ctx *ctx;
-	struct dump_context dump = {0};
+	struct dump_context dump = { 0 };
 	const char *video_file = "video.h264";
 	const char *audio_file = "audio.pcm";
 	int duration = 0;
@@ -315,18 +303,16 @@ int main(int argc, char *argv[])
 		}
 
 		/* Print stats every second */
-		fprintf(stderr, "\r[%3lds] Video: %lu frames, %lu KB | "
+		fprintf(stderr,
+			"\r[%3lds] Video: %lu frames, %lu KB | "
 			"Audio: %lu packets, %lu KB",
-			elapsed,
-			dump.video_frames,
-			dump.video_bytes / 1024,
-			dump.audio_packets,
-			dump.audio_bytes / 1024);
+			elapsed, dump.video_frames, dump.video_bytes / 1024,
+			dump.audio_packets, dump.audio_bytes / 1024);
 		fflush(stderr);
 
 		/* Sleep in short intervals to respond quickly to Ctrl+C */
 		for (int i = 0; i < 10 && running; i++)
-			usleep(100000);  /* 100ms */
+			usleep(100000); /* 100ms */
 	}
 
 	fprintf(stderr, "\n\nStopping...\n");
@@ -344,10 +330,10 @@ cleanup_files:
 		fclose(dump.audio_fp);
 
 	fprintf(stderr, "\nSummary:\n");
-	fprintf(stderr, "  Video: %lu frames, %lu bytes\n",
-		dump.video_frames, dump.video_bytes);
-	fprintf(stderr, "  Audio: %lu packets, %lu bytes\n",
-		dump.audio_packets, dump.audio_bytes);
+	fprintf(stderr, "  Video: %lu frames, %lu bytes\n", dump.video_frames,
+		dump.video_bytes);
+	fprintf(stderr, "  Audio: %lu packets, %lu bytes\n", dump.audio_packets,
+		dump.audio_bytes);
 
 	return 0;
 }
