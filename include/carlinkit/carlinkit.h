@@ -206,7 +206,7 @@ struct carlinkit_display_config {
  * Timeout configuration
  */
 struct carlinkit_timeout_config {
-	int usb_read_ms;  /* USB read timeout (default: 1000) */
+	int usb_read_ms;  /* USB read timeout (default: 100) */
 	int usb_write_ms; /* USB write timeout (default: 1000) */
 	int connect_ms;	  /* Connection timeout (default: 10000) */
 	int heartbeat_ms; /* Heartbeat interval (default: 2000, 0=disable) */

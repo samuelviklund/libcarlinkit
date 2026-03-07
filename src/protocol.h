@@ -183,14 +183,6 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_PHONE_WIRE_HICAR	    0x06
 
 /*
- * File transfer header
- */
-struct carlinkit_file_header {
-	uint32_t path_len;
-	uint32_t data_len;
-} __attribute__((packed));
-
-/*
  * Configuration payload
  */
 struct carlinkit_config_payload {
@@ -261,13 +253,6 @@ struct carlinkit_media_payload {
 	uint32_t duration_ms;
 	uint32_t position_ms;
 	uint32_t is_playing;
-} __attribute__((packed));
-
-/*
- * Manufacturer info (sent during init, all zeros)
- */
-struct carlinkit_manufacturer_info {
-	uint8_t data[64];
 } __attribute__((packed));
 
 #endif /* CARLINKIT_PROTOCOL_H */

@@ -153,7 +153,6 @@ struct carlinkit_ctx {
 	/* State */
 	enum carlinkit_state state;
 	enum carlinkit_phone_type phone_type;
-	enum carlinkit_disconnect_reason disconnect_reason;
 	pthread_mutex_t state_lock;
 
 	/* USB */

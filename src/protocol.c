@@ -360,8 +360,7 @@ int carlinkit_init_sequence(struct carlinkit_ctx *ctx)
 		log_warn("failed to send charge mode");
 
 	/* 6. Send box name as file */
-	box_name =
-		ctx->config.box_name ? ctx->config.box_name : DEFAULT_BOX_NAME;
+	box_name = ctx->box_name ? ctx->box_name : DEFAULT_BOX_NAME;
 	ret = send_config_string(ctx, FILENAME_BOX_NAME, box_name);
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send box name");
@@ -601,7 +600,8 @@ int carlinkit_send_audio(struct carlinkit_ctx *ctx, const uint8_t *pcm_data,
 	memcpy(buf, &ahdr, sizeof(ahdr));
 	memcpy(buf + sizeof(ahdr), pcm_data, pcm_len);
 
-	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_AUDIO, buf, buf_size);
+	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_MIC_DATA, buf,
+				     buf_size);
 
 	free(buf);
 

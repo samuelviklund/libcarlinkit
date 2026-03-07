@@ -634,10 +634,6 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 
 	log_warn("disconnect: reason=%d", reason);
 
-	pthread_mutex_lock(&ctx->state_lock);
-	ctx->disconnect_reason = reason;
-	pthread_mutex_unlock(&ctx->state_lock);
-
 	if (ctx->async_mode && ctx->callbacks.on_disconnect) {
 		ctx->callbacks.on_disconnect(ctx, reason,
 					     ctx->callbacks.user_data);
