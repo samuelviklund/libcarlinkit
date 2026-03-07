@@ -223,21 +223,27 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 		return CARLINKIT_ERR_PROTOCOL;
 	}
 
+	/* Extract strings as null-terminated copies since the protocol
+	 * payload does not guarantee null termination */
 	ptr = (const char *)(data + sizeof(*payload));
 
+	char *title_str = NULL, *artist_str = NULL, *album_str = NULL;
+
 	if (title_len > 0) {
-		info.title = ptr;
+		title_str = strndup(ptr, title_len);
 		ptr += title_len;
 	}
-
 	if (artist_len > 0) {
-		info.artist = ptr;
+		artist_str = strndup(ptr, artist_len);
 		ptr += artist_len;
 	}
-
 	if (album_len > 0) {
-		info.album = ptr;
+		album_str = strndup(ptr, album_len);
 	}
+
+	info.title = title_str;
+	info.artist = artist_str;
+	info.album = album_str;
 
 	log_debug("media: %s - %s (%u/%u ms)", info.artist ? info.artist : "?",
 		  info.title ? info.title : "?", info.position_ms,
@@ -245,25 +251,30 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 	if (ctx->async_mode && ctx->callbacks.on_media) {
 		ctx->callbacks.on_media(ctx, &info, ctx->callbacks.user_data);
+		free(title_str);
+		free(artist_str);
+		free(album_str);
 	} else if (!ctx->async_mode) {
 		msg.type = CARLINKIT_MSG_MEDIA;
 		msg.media.duration_ms = info.duration_ms;
 		msg.media.position_ms = info.position_ms;
 		msg.media.is_playing = info.is_playing;
-		msg.media.title =
-			info.title ? strndup(info.title, title_len) : NULL;
-		msg.media.artist =
-			info.artist ? strndup(info.artist, artist_len) : NULL;
-		msg.media.album =
-			info.album ? strndup(info.album, album_len) : NULL;
+		/* Transfer ownership of allocated strings to the message */
+		msg.media.title = title_str;
+		msg.media.artist = artist_str;
+		msg.media.album = album_str;
 
 		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
 		if (ret != CARLINKIT_OK) {
-			free((void *)msg.media.title);
-			free((void *)msg.media.artist);
-			free((void *)msg.media.album);
+			free(title_str);
+			free(artist_str);
+			free(album_str);
 			return ret;
 		}
+	} else {
+		free(title_str);
+		free(artist_str);
+		free(album_str);
 	}
 
 	return CARLINKIT_OK;

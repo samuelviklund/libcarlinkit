@@ -21,9 +21,7 @@
 /*
  * Buffer sizes
  */
-#define CARLINKIT_USB_BUFFER_SIZE  (16 * 1024)
-#define CARLINKIT_RING_BUFFER_SIZE (16 * 1024 * 1024)
-#define CARLINKIT_NAL_BUFFER_SIZE  (256 * 1024)
+#define CARLINKIT_USB_BUFFER_SIZE (16 * 1024)
 
 /*
  * Protocol magic values

@@ -35,12 +35,6 @@
 #define CARLINKIT_MAX_FPS    60
 
 /*
- * Buffer pool configuration
- */
-#define CARLINKIT_BUFFER_POOL_SIZE 16
-#define CARLINKIT_BUFFER_SIZE	   (64 * 1024)
-
-/*
  * FPS calculation window
  */
 #define CARLINKIT_FPS_WINDOW_MS 1000
@@ -75,56 +69,6 @@ extern void *g_log_user;
 extern pthread_mutex_t g_log_lock;
 
 /*
- * Ring buffer for incoming data
- */
-struct carlinkit_ring {
-	uint8_t *data;
-	size_t size;
-	size_t head;
-	size_t tail;
-	pthread_mutex_t lock;
-	pthread_cond_t not_empty;
-	pthread_cond_t not_full;
-};
-
-int carlinkit_ring_init(struct carlinkit_ring *ring, size_t size);
-void carlinkit_ring_free(struct carlinkit_ring *ring);
-size_t carlinkit_ring_write(struct carlinkit_ring *ring, const uint8_t *data,
-			    size_t len);
-size_t carlinkit_ring_read(struct carlinkit_ring *ring, uint8_t *data,
-			   size_t len);
-size_t carlinkit_ring_peek(struct carlinkit_ring *ring, uint8_t *data,
-			   size_t len);
-size_t carlinkit_ring_skip(struct carlinkit_ring *ring, size_t len);
-size_t carlinkit_ring_available(struct carlinkit_ring *ring);
-size_t carlinkit_ring_space(struct carlinkit_ring *ring);
-int carlinkit_ring_wait_data(struct carlinkit_ring *ring, int timeout_ms);
-
-/*
- * Buffer pool for zero-copy message passing
- */
-struct carlinkit_buffer {
-	uint8_t *data;
-	size_t size;
-	size_t len;
-	atomic_int refcount;
-	bool is_pooled;
-};
-
-struct carlinkit_buffer_pool {
-	struct carlinkit_buffer buffers[CARLINKIT_BUFFER_POOL_SIZE];
-	pthread_mutex_t lock;
-	int free_count;
-};
-
-int carlinkit_buffer_pool_init(struct carlinkit_buffer_pool *pool);
-void carlinkit_buffer_pool_free(struct carlinkit_buffer_pool *pool);
-struct carlinkit_buffer *
-carlinkit_buffer_alloc(struct carlinkit_buffer_pool *pool, size_t min_size);
-void carlinkit_buffer_ref(struct carlinkit_buffer *buf);
-void carlinkit_buffer_unref(struct carlinkit_buffer *buf);
-
-/*
  * USB context
  */
 struct carlinkit_usb {
@@ -133,8 +77,6 @@ struct carlinkit_usb {
 	uint8_t ep_out;
 	int interface;
 	pthread_mutex_t write_lock;
-	int read_timeout_ms;
-	int write_timeout_ms;
 };
 
 int carlinkit_usb_open(struct carlinkit_usb *usb);
@@ -201,25 +143,6 @@ void carlinkit_stats_usb_write_error(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_protocol_error(struct carlinkit_stats_internal *stats);
 
 /*
- * NAL unit parser state
- */
-struct carlinkit_nal_parser {
-	uint8_t *buffer;
-	size_t buffer_size;
-	size_t buffer_len;
-	size_t scan_pos;
-};
-
-int carlinkit_nal_parser_init(struct carlinkit_nal_parser *parser);
-void carlinkit_nal_parser_free(struct carlinkit_nal_parser *parser);
-void carlinkit_nal_parser_reset(struct carlinkit_nal_parser *parser);
-int carlinkit_nal_parser_feed(struct carlinkit_nal_parser *parser,
-			      const uint8_t *data, size_t len);
-int carlinkit_nal_parser_get_unit(struct carlinkit_nal_parser *parser,
-				  const uint8_t **nal_data, size_t *nal_len,
-				  uint8_t *nal_type);
-
-/*
  * Main context structure
  */
 struct carlinkit_ctx {
@@ -252,11 +175,8 @@ struct carlinkit_ctx {
 	struct carlinkit_msg_queue msg_queue;
 
 	/* Buffers */
-	struct carlinkit_buffer_pool buffer_pool;
-	uint8_t *read_buf;
 	uint8_t *send_buf;
 	size_t send_buf_size;
-	struct carlinkit_nal_parser nal_parser;
 
 	/* Statistics */
 	struct carlinkit_stats_internal stats;

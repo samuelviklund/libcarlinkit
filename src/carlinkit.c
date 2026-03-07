@@ -297,6 +297,20 @@ int carlinkit_init(void)
 }
 
 /*
+ * Internal hotplug unregistration (caller must hold g_init_lock)
+ */
+static void hotplug_unregister_unlocked(void)
+{
+	if (g_hotplug_handle && g_usb_ctx) {
+		libusb_hotplug_deregister_callback(g_usb_ctx, g_hotplug_handle);
+		g_hotplug_handle = 0;
+		g_hotplug_callback = NULL;
+		g_hotplug_user = NULL;
+		log_info("hotplug callback unregistered");
+	}
+}
+
+/*
  * Library cleanup
  */
 void carlinkit_exit(void)
@@ -311,7 +325,7 @@ void carlinkit_exit(void)
 	g_init_count--;
 
 	if (g_init_count == 0) {
-		carlinkit_hotplug_unregister();
+		hotplug_unregister_unlocked();
 
 		if (g_usb_ctx) {
 			libusb_exit(g_usb_ctx);
@@ -379,15 +393,7 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 void carlinkit_hotplug_unregister(void)
 {
 	pthread_mutex_lock(&g_init_lock);
-
-	if (g_hotplug_handle && g_usb_ctx) {
-		libusb_hotplug_deregister_callback(g_usb_ctx, g_hotplug_handle);
-		g_hotplug_handle = 0;
-		g_hotplug_callback = NULL;
-		g_hotplug_user = NULL;
-		log_info("hotplug callback unregistered");
-	}
-
+	hotplug_unregister_unlocked();
 	pthread_mutex_unlock(&g_init_lock);
 }
 
@@ -458,33 +464,17 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 	}
 
 	/* Initialize USB */
-	ctx->usb.read_timeout_ms = ctx->config.timeouts.usb_read_ms;
-	ctx->usb.write_timeout_ms = ctx->config.timeouts.usb_write_ms;
 	ret = pthread_mutex_init(&ctx->usb.write_lock, NULL);
 	if (ret != 0) {
 		log_error("failed to init write_lock");
 		goto err_destroy_state_lock;
 	}
 
-	/* Initialize buffer pool */
-	ret = carlinkit_buffer_pool_init(&ctx->buffer_pool);
-	if (ret != CARLINKIT_OK) {
-		log_error("failed to init buffer pool");
-		goto err_destroy_write_lock;
-	}
-
 	/* Initialize message queue */
 	ret = carlinkit_queue_init(&ctx->msg_queue);
 	if (ret != CARLINKIT_OK) {
 		log_error("failed to init message queue");
-		goto err_free_pool;
-	}
-
-	/* Allocate read buffer */
-	ctx->read_buf = malloc(CARLINKIT_USB_BUFFER_SIZE);
-	if (!ctx->read_buf) {
-		log_error("failed to allocate read buffer");
-		goto err_free_queue;
+		goto err_destroy_write_lock;
 	}
 
 	/* Allocate send buffer */
@@ -492,14 +482,7 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 	ctx->send_buf = malloc(ctx->send_buf_size);
 	if (!ctx->send_buf) {
 		log_error("failed to allocate send buffer");
-		goto err_free_read_buf;
-	}
-
-	/* Initialize NAL parser */
-	ret = carlinkit_nal_parser_init(&ctx->nal_parser);
-	if (ret != CARLINKIT_OK) {
-		log_error("failed to init NAL parser");
-		goto err_free_send_buf;
+		goto err_free_queue;
 	}
 
 	/* Initialize statistics */
@@ -514,14 +497,8 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 
 	return ctx;
 
-err_free_send_buf:
-	free(ctx->send_buf);
-err_free_read_buf:
-	free(ctx->read_buf);
 err_free_queue:
 	carlinkit_queue_free(&ctx->msg_queue);
-err_free_pool:
-	carlinkit_buffer_pool_free(&ctx->buffer_pool);
 err_destroy_write_lock:
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 err_destroy_state_lock:
@@ -546,11 +523,8 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	carlinkit_disconnect(ctx);
 
 	/* Free resources */
-	carlinkit_nal_parser_free(&ctx->nal_parser);
 	free(ctx->send_buf);
-	free(ctx->read_buf);
 	carlinkit_queue_free(&ctx->msg_queue);
-	carlinkit_buffer_pool_free(&ctx->buffer_pool);
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->box_name);

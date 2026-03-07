@@ -54,12 +54,10 @@ find_package(Threads REQUIRED)
 set(CARLINKIT_SOURCES
     src/carlinkit.c
     src/usb.c
-    src/ring.c
     src/queue.c
     src/protocol.c
     src/reader.c
     src/stats.c
-    src/nal.c
 )
 
 # Library headers
