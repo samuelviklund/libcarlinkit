@@ -1,0 +1,166 @@
+cmake_minimum_required(VERSION 3.10)
+
+project(libcarlinkit
+    VERSION 0.1.0
+    DESCRIPTION "Carlinkit dongle communication library"
+    LANGUAGES C
+)
+
+# Options
+option(BUILD_SHARED_LIBS "Build shared library" ON)
+option(BUILD_EXAMPLES "Build example programs" ON)
+option(CARLINKIT_DEBUG "Enable debug logging" OFF)
+
+# Set default build type
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# Compiler flags
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+# Warnings
+add_compile_options(
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wformat=2
+    -Wno-unused-parameter
+    -Wshadow
+    -Wwrite-strings
+    -Wstrict-prototypes
+    -Wold-style-definition
+    -Wredundant-decls
+    -Wnested-externs
+    -Wmissing-include-dirs
+)
+
+# Debug options
+if(CARLINKIT_DEBUG)
+    add_compile_definitions(CARLINKIT_LOG_LEVEL=5)
+else()
+    add_compile_definitions(CARLINKIT_LOG_LEVEL=3)
+endif()
+
+# Find dependencies
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBUSB REQUIRED libusb-1.0)
+
+# Threads
+find_package(Threads REQUIRED)
+
+# Library sources
+set(CARLINKIT_SOURCES
+    src/carlinkit.c
+    src/usb.c
+    src/ring.c
+    src/queue.c
+    src/protocol.c
+    src/reader.c
+    src/stats.c
+    src/nal.c
+)
+
+# Library headers
+set(CARLINKIT_HEADERS
+    include/carlinkit/carlinkit.h
+)
+
+# Create library
+add_library(carlinkit ${CARLINKIT_SOURCES})
+
+# Set library properties
+set_target_properties(carlinkit PROPERTIES
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    PUBLIC_HEADER "${CARLINKIT_HEADERS}"
+)
+
+# Include directories
+target_include_directories(carlinkit
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${LIBUSB_INCLUDE_DIRS}
+)
+
+# Link libraries
+target_link_libraries(carlinkit
+    PRIVATE
+        ${LIBUSB_LIBRARIES}
+        Threads::Threads
+)
+
+# Compiler definitions
+target_compile_definitions(carlinkit
+    PRIVATE
+        _GNU_SOURCE
+        CARLINKIT_BUILD
+)
+
+# Install rules
+include(GNUInstallDirs)
+
+install(TARGETS carlinkit
+    EXPORT carlinkitTargets
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/carlinkit
+)
+
+# pkg-config file
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/carlinkit.pc.in
+    ${CMAKE_CURRENT_BINARY_DIR}/carlinkit.pc
+    @ONLY
+)
+
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/carlinkit.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
+)
+
+# CMake package config
+install(EXPORT carlinkitTargets
+    FILE carlinkitTargets.cmake
+    NAMESPACE carlinkit::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/carlinkit
+)
+
+include(CMakePackageConfigHelpers)
+
+configure_package_config_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/carlinkitConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/carlinkitConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/carlinkit
+)
+
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/carlinkitConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/carlinkitConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/carlinkitConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/carlinkit
+)
+
+# Examples
+if(BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()
+
+# Summary
+message(STATUS "")
+message(STATUS "libcarlinkit ${PROJECT_VERSION}")
+message(STATUS "")
+message(STATUS "  Build type:     ${CMAKE_BUILD_TYPE}")
+message(STATUS "  Shared libs:    ${BUILD_SHARED_LIBS}")
+message(STATUS "  Examples:       ${BUILD_EXAMPLES}")
+message(STATUS "  Debug logging:  ${CARLINKIT_DEBUG}")
+message(STATUS "")

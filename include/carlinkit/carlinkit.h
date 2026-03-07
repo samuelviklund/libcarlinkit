@@ -1,0 +1,445 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * libcarlinkit - Carlinkit dongle communication library
+ *
+ * Copyright (c) 2025
+ */
+
+#ifndef CARLINKIT_H
+#define CARLINKIT_H
+
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * API visibility
+ */
+#if defined(CARLINKIT_BUILD)
+#define CARLINKIT_API __attribute__((visibility("default")))
+#else
+#define CARLINKIT_API
+#endif
+
+/*
+ * Version information
+ */
+#define CARLINKIT_VERSION_MAJOR	0
+#define CARLINKIT_VERSION_MINOR	1
+#define CARLINKIT_VERSION_PATCH	0
+
+/*
+ * Error codes
+ *
+ * Negative values indicate errors. Zero indicates success.
+ */
+enum carlinkit_error {
+	CARLINKIT_OK			=  0,
+	CARLINKIT_ERR_NOMEM		= -1000,
+	CARLINKIT_ERR_INVALID_PARAM	= -1001,
+	CARLINKIT_ERR_NOT_FOUND		= -1002,
+	CARLINKIT_ERR_BUSY		= -1003,
+	CARLINKIT_ERR_TIMEOUT		= -1004,
+	CARLINKIT_ERR_IO		= -1005,
+	CARLINKIT_ERR_PROTOCOL		= -1006,
+	CARLINKIT_ERR_NOT_CONNECTED	= -1007,
+	CARLINKIT_ERR_ALREADY_CONNECTED	= -1008,
+	CARLINKIT_ERR_USB		= -1009,
+	CARLINKIT_ERR_ASSET_MISSING	= -1010,
+	CARLINKIT_ERR_ASSET_READ	= -1011,
+	CARLINKIT_ERR_THREAD		= -1012,
+	CARLINKIT_ERR_PIPE		= -1013,
+	CARLINKIT_ERR_INTERRUPTED	= -1014,
+	CARLINKIT_ERR_USB_DISCONNECTED	= -1015,
+	CARLINKIT_ERR_CONFIG		= -1016,
+};
+
+/*
+ * Disconnect reason codes
+ */
+enum carlinkit_disconnect_reason {
+	CARLINKIT_DISCONNECT_USER	= 0,
+	CARLINKIT_DISCONNECT_USB_ERROR	= 1,
+	CARLINKIT_DISCONNECT_TIMEOUT	= 2,
+	CARLINKIT_DISCONNECT_PROTOCOL	= 3,
+	CARLINKIT_DISCONNECT_UNPLUGGED	= 4,
+};
+
+/*
+ * Command values for carlinkit_send_command()
+ */
+enum carlinkit_command {
+	CARLINKIT_CMD_SIRI		= 5,
+	CARLINKIT_CMD_MIC		= 7,
+	CARLINKIT_CMD_FRAME		= 12,
+	CARLINKIT_CMD_HOME		= 200,
+	CARLINKIT_CMD_PLAY		= 201,
+	CARLINKIT_CMD_PAUSE		= 202,
+	CARLINKIT_CMD_PLAY_PAUSE	= 203,
+	CARLINKIT_CMD_NEXT		= 204,
+	CARLINKIT_CMD_PREV		= 205,
+	CARLINKIT_CMD_BACK		= 106,
+};
+
+/*
+ * Audio channel types
+ */
+enum carlinkit_audio_channel {
+	CARLINKIT_AUDIO_MEDIA		= 0,
+	CARLINKIT_AUDIO_NAVIGATION	= 1,
+	CARLINKIT_AUDIO_SIRI		= 2,
+	CARLINKIT_AUDIO_PHONE_CALL	= 3,
+};
+
+/*
+ * Touch action types
+ */
+enum carlinkit_touch_action {
+	CARLINKIT_TOUCH_DOWN		= 14,
+	CARLINKIT_TOUCH_MOVE		= 15,
+	CARLINKIT_TOUCH_UP		= 16,
+};
+
+/*
+ * Hardware key codes
+ */
+enum carlinkit_key {
+	CARLINKIT_KEY_HOME		= 0x01,
+	CARLINKIT_KEY_PHONE		= 0x02,
+	CARLINKIT_KEY_PLAY_PAUSE	= 0x03,
+	CARLINKIT_KEY_NEXT		= 0x04,
+	CARLINKIT_KEY_PREV		= 0x05,
+	CARLINKIT_KEY_VOLUME_UP		= 0x06,
+	CARLINKIT_KEY_VOLUME_DOWN	= 0x07,
+	CARLINKIT_KEY_SIRI		= 0x08,
+	CARLINKIT_KEY_LEFT		= 0x09,
+	CARLINKIT_KEY_RIGHT		= 0x0A,
+	CARLINKIT_KEY_SELECT		= 0x0B,
+	CARLINKIT_KEY_BACK		= 0x0C,
+};
+
+/*
+ * Key action types
+ */
+enum carlinkit_key_action {
+	CARLINKIT_KEY_PRESS		= 0,
+	CARLINKIT_KEY_RELEASE		= 1,
+};
+
+/*
+ * Connection state
+ */
+enum carlinkit_state {
+	CARLINKIT_STATE_DISCONNECTED	= 0,
+	CARLINKIT_STATE_CONNECTING	= 1,
+	CARLINKIT_STATE_CONNECTED	= 2,
+	CARLINKIT_STATE_STREAMING	= 3,
+};
+
+/*
+ * Phone type connected to dongle
+ */
+enum carlinkit_phone_type {
+	CARLINKIT_PHONE_NONE		= 0,
+	CARLINKIT_PHONE_CARPLAY		= 1,
+	CARLINKIT_PHONE_ANDROID_AUTO	= 2,
+};
+
+/*
+ * Log levels
+ */
+enum carlinkit_log_level {
+	CARLINKIT_LOG_NONE	= 0,
+	CARLINKIT_LOG_ERROR	= 1,
+	CARLINKIT_LOG_WARN	= 2,
+	CARLINKIT_LOG_INFO	= 3,
+	CARLINKIT_LOG_DEBUG	= 4,
+	CARLINKIT_LOG_TRACE	= 5,
+};
+
+/*
+ * Audio format information
+ */
+struct carlinkit_audio_info {
+	enum carlinkit_audio_channel channel;
+	uint32_t sample_rate;
+	uint8_t channels;
+	uint8_t bits_per_sample;
+};
+
+/*
+ * Media information (now playing)
+ */
+struct carlinkit_media_info {
+	const char *title;
+	const char *artist;
+	const char *album;
+	uint32_t duration_ms;
+	uint32_t position_ms;
+	bool is_playing;
+};
+
+/*
+ * Touch point for multi-touch
+ */
+struct carlinkit_touch_point {
+	uint32_t id;
+	uint32_t x;
+	uint32_t y;
+	enum carlinkit_touch_action action;
+};
+
+/*
+ * Display configuration
+ */
+struct carlinkit_display_config {
+	uint32_t width;
+	uint32_t height;
+	uint32_t fps;
+};
+
+/*
+ * Timeout configuration
+ */
+struct carlinkit_timeout_config {
+	int usb_read_ms;	/* USB read timeout (default: 1000) */
+	int usb_write_ms;	/* USB write timeout (default: 1000) */
+	int connect_ms;		/* Connection timeout (default: 10000) */
+	int heartbeat_ms;	/* Heartbeat interval (default: 5000, 0=disable) */
+};
+
+/*
+ * Dongle configuration
+ */
+struct carlinkit_config {
+	struct carlinkit_display_config display;
+	struct carlinkit_timeout_config timeouts;
+	const char *box_name;		/* Device name (default: "CarlinKit") */
+	uint32_t screen_dpi;		/* Screen DPI (default: 160) */
+	bool night_mode;
+	bool left_hand_drive;
+};
+
+/*
+ * Statistics
+ */
+struct carlinkit_stats {
+	uint64_t video_bytes;
+	uint64_t audio_bytes;
+	uint64_t video_frames;
+	uint64_t audio_packets;
+	uint32_t fps_current;
+	uint32_t fps_average;
+	uint32_t usb_read_errors;
+	uint32_t usb_write_errors;
+	uint32_t protocol_errors;
+	uint64_t uptime_ms;
+};
+
+/*
+ * Callback function types
+ */
+struct carlinkit_ctx;
+
+typedef void (*carlinkit_video_cb)(struct carlinkit_ctx *ctx,
+				   const uint8_t *nal_data,
+				   size_t nal_len,
+				   uint8_t nal_type,
+				   void *user);
+
+typedef void (*carlinkit_audio_cb)(struct carlinkit_ctx *ctx,
+				   const struct carlinkit_audio_info *info,
+				   const uint8_t *pcm_data,
+				   size_t pcm_len,
+				   void *user);
+
+typedef void (*carlinkit_media_cb)(struct carlinkit_ctx *ctx,
+				   const struct carlinkit_media_info *info,
+				   void *user);
+
+typedef void (*carlinkit_state_cb)(struct carlinkit_ctx *ctx,
+				   enum carlinkit_state state,
+				   void *user);
+
+typedef void (*carlinkit_phone_cb)(struct carlinkit_ctx *ctx,
+				   enum carlinkit_phone_type type,
+				   void *user);
+
+typedef void (*carlinkit_disconnect_cb)(struct carlinkit_ctx *ctx,
+					enum carlinkit_disconnect_reason reason,
+					void *user);
+
+typedef void (*carlinkit_hotplug_cb)(bool connected, void *user);
+
+typedef void (*carlinkit_log_cb)(enum carlinkit_log_level level,
+				 const char *func,
+				 const char *message,
+				 void *user);
+
+/*
+ * Callback structure for async mode
+ */
+struct carlinkit_callbacks {
+	carlinkit_video_cb on_video;
+	carlinkit_audio_cb on_audio;
+	carlinkit_media_cb on_media;
+	carlinkit_state_cb on_state;
+	carlinkit_phone_cb on_phone;
+	carlinkit_disconnect_cb on_disconnect;
+	void *user_data;
+};
+
+/*
+ * Message types for sync API
+ */
+enum carlinkit_msg_type {
+	CARLINKIT_MSG_VIDEO		= 1,
+	CARLINKIT_MSG_AUDIO		= 2,
+	CARLINKIT_MSG_MEDIA		= 3,
+	CARLINKIT_MSG_STATE		= 4,
+	CARLINKIT_MSG_PHONE		= 5,
+	CARLINKIT_MSG_DISCONNECT	= 6,
+};
+
+/*
+ * Message structure for sync API
+ */
+struct carlinkit_msg {
+	enum carlinkit_msg_type type;
+	union {
+		struct {
+			uint8_t *nal_data;
+			size_t nal_len;
+			uint8_t nal_type;
+		} video;
+		struct {
+			struct carlinkit_audio_info info;
+			uint8_t *pcm_data;
+			size_t pcm_len;
+		} audio;
+		struct carlinkit_media_info media;
+		enum carlinkit_state state;
+		enum carlinkit_phone_type phone;
+		enum carlinkit_disconnect_reason disconnect;
+	};
+};
+
+/*
+ * Library initialization/cleanup
+ */
+CARLINKIT_API int carlinkit_init(void);
+CARLINKIT_API void carlinkit_exit(void);
+
+/*
+ * Get error string
+ */
+CARLINKIT_API const char *carlinkit_strerror(int error);
+
+/*
+ * Get library version string
+ */
+CARLINKIT_API const char *carlinkit_version(void);
+
+/*
+ * Logging configuration
+ */
+CARLINKIT_API void carlinkit_set_log_level(enum carlinkit_log_level level);
+CARLINKIT_API enum carlinkit_log_level carlinkit_get_log_level(void);
+CARLINKIT_API void carlinkit_set_log_callback(carlinkit_log_cb callback,
+					      void *user);
+
+/*
+ * Hotplug detection
+ */
+CARLINKIT_API int carlinkit_hotplug_register(carlinkit_hotplug_cb callback,
+					     void *user);
+CARLINKIT_API void carlinkit_hotplug_unregister(void);
+
+/*
+ * Configuration helpers
+ */
+CARLINKIT_API void carlinkit_config_init(struct carlinkit_config *config);
+CARLINKIT_API int carlinkit_config_validate(const struct carlinkit_config *config);
+
+/*
+ * Context management
+ */
+CARLINKIT_API struct carlinkit_ctx *carlinkit_ctx_new(
+	const struct carlinkit_config *config);
+CARLINKIT_API void carlinkit_ctx_free(struct carlinkit_ctx *ctx);
+
+/*
+ * Connection management
+ */
+CARLINKIT_API int carlinkit_connect(struct carlinkit_ctx *ctx);
+CARLINKIT_API int carlinkit_disconnect(struct carlinkit_ctx *ctx);
+CARLINKIT_API enum carlinkit_state carlinkit_get_state(struct carlinkit_ctx *ctx);
+CARLINKIT_API enum carlinkit_phone_type carlinkit_get_phone_type(
+	struct carlinkit_ctx *ctx);
+
+/*
+ * Async mode (library-managed threads)
+ */
+CARLINKIT_API int carlinkit_start(struct carlinkit_ctx *ctx,
+				  const struct carlinkit_callbacks *callbacks);
+CARLINKIT_API int carlinkit_stop(struct carlinkit_ctx *ctx);
+
+/*
+ * Sync mode (user-managed)
+ */
+CARLINKIT_API int carlinkit_recv_message(struct carlinkit_ctx *ctx,
+					 struct carlinkit_msg *msg,
+					 int timeout_ms);
+CARLINKIT_API void carlinkit_msg_free(struct carlinkit_msg *msg);
+
+/*
+ * Input functions (thread-safe)
+ */
+CARLINKIT_API int carlinkit_send_touch(struct carlinkit_ctx *ctx,
+				       uint32_t x,
+				       uint32_t y,
+				       enum carlinkit_touch_action action);
+
+CARLINKIT_API int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
+					    const struct carlinkit_touch_point *points,
+					    size_t count);
+
+CARLINKIT_API int carlinkit_send_key(struct carlinkit_ctx *ctx,
+				     enum carlinkit_key key,
+				     enum carlinkit_key_action action);
+
+CARLINKIT_API int carlinkit_send_command(struct carlinkit_ctx *ctx,
+					 uint32_t command);
+
+/*
+ * Control functions (thread-safe)
+ */
+CARLINKIT_API int carlinkit_set_night_mode(struct carlinkit_ctx *ctx,
+					   bool enabled);
+CARLINKIT_API int carlinkit_request_siri(struct carlinkit_ctx *ctx);
+CARLINKIT_API int carlinkit_disconnect_phone(struct carlinkit_ctx *ctx);
+
+/*
+ * Microphone input
+ */
+CARLINKIT_API int carlinkit_send_audio(struct carlinkit_ctx *ctx,
+				       const uint8_t *pcm_data,
+				       size_t pcm_len,
+				       uint32_t sample_rate);
+
+/*
+ * Statistics
+ */
+CARLINKIT_API int carlinkit_get_stats(struct carlinkit_ctx *ctx,
+				      struct carlinkit_stats *stats);
+CARLINKIT_API void carlinkit_reset_stats(struct carlinkit_ctx *ctx);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CARLINKIT_H */

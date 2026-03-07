@@ -1,0 +1,164 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * libcarlinkit - Message queue implementation
+ */
+
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <time.h>
+
+#include "internal.h"
+
+/*
+ * Initialize message queue
+ */
+int carlinkit_queue_init(struct carlinkit_msg_queue *queue)
+{
+	int ret;
+
+	memset(queue, 0, sizeof(*queue));
+
+	ret = pthread_mutex_init(&queue->lock, NULL);
+	if (ret != 0)
+		return CARLINKIT_ERR_THREAD;
+
+	ret = pthread_cond_init(&queue->not_empty, NULL);
+	if (ret != 0) {
+		pthread_mutex_destroy(&queue->lock);
+		return CARLINKIT_ERR_THREAD;
+	}
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Free message queue
+ */
+void carlinkit_queue_free(struct carlinkit_msg_queue *queue)
+{
+	struct carlinkit_msg_node *node;
+	struct carlinkit_msg_node *next;
+
+	if (!queue)
+		return;
+
+	pthread_mutex_lock(&queue->lock);
+
+	/* Free all pending messages */
+	node = queue->head;
+	while (node) {
+		next = node->next;
+		carlinkit_msg_free(&node->msg);
+		free(node);
+		node = next;
+	}
+
+	queue->head = NULL;
+	queue->tail = NULL;
+	queue->count = 0;
+
+	pthread_mutex_unlock(&queue->lock);
+
+	pthread_cond_destroy(&queue->not_empty);
+	pthread_mutex_destroy(&queue->lock);
+}
+
+/*
+ * Push message to queue
+ */
+int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
+			 const struct carlinkit_msg *msg)
+{
+	struct carlinkit_msg_node *node;
+
+	node = calloc(1, sizeof(*node));
+	if (!node)
+		return CARLINKIT_ERR_NOMEM;
+
+	/* Copy message */
+	node->msg = *msg;
+	node->next = NULL;
+
+	pthread_mutex_lock(&queue->lock);
+
+	if (queue->tail) {
+		queue->tail->next = node;
+		queue->tail = node;
+	} else {
+		queue->head = node;
+		queue->tail = node;
+	}
+	queue->count++;
+
+	pthread_cond_signal(&queue->not_empty);
+	pthread_mutex_unlock(&queue->lock);
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Pop message from queue
+ */
+int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
+			struct carlinkit_msg *msg, int timeout_ms)
+{
+	struct carlinkit_msg_node *node;
+	struct timespec ts;
+	int ret;
+
+	pthread_mutex_lock(&queue->lock);
+
+	/* Wait for message */
+	if (timeout_ms < 0) {
+		while (!queue->head) {
+			ret = pthread_cond_wait(&queue->not_empty, &queue->lock);
+			if (ret != 0) {
+				pthread_mutex_unlock(&queue->lock);
+				return CARLINKIT_ERR_THREAD;
+			}
+		}
+	} else if (timeout_ms > 0) {
+		clock_gettime(CLOCK_REALTIME, &ts);
+		ts.tv_sec += timeout_ms / 1000;
+		ts.tv_nsec += (timeout_ms % 1000) * 1000000;
+		if (ts.tv_nsec >= 1000000000) {
+			ts.tv_sec++;
+			ts.tv_nsec -= 1000000000;
+		}
+
+		while (!queue->head) {
+			ret = pthread_cond_timedwait(&queue->not_empty,
+						     &queue->lock, &ts);
+			if (ret == ETIMEDOUT) {
+				pthread_mutex_unlock(&queue->lock);
+				return CARLINKIT_ERR_TIMEOUT;
+			}
+			if (ret != 0) {
+				pthread_mutex_unlock(&queue->lock);
+				return CARLINKIT_ERR_THREAD;
+			}
+		}
+	} else {
+		/* Non-blocking */
+		if (!queue->head) {
+			pthread_mutex_unlock(&queue->lock);
+			return CARLINKIT_ERR_TIMEOUT;
+		}
+	}
+
+	/* Remove from queue */
+	node = queue->head;
+	queue->head = node->next;
+	if (!queue->head)
+		queue->tail = NULL;
+	queue->count--;
+
+	pthread_mutex_unlock(&queue->lock);
+
+	/* Return message */
+	*msg = node->msg;
+	free(node);
+
+	return CARLINKIT_OK;
+}

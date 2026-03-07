@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.10)
+
+# Simple example - basic connection and streaming
+add_executable(carlinkit_simple simple.c)
+target_link_libraries(carlinkit_simple PRIVATE carlinkit)
+
+# Dump example - dump video/audio to files
+add_executable(carlinkit_dump dump.c)
+target_link_libraries(carlinkit_dump PRIVATE carlinkit)
+
+# Install examples
+install(TARGETS carlinkit_simple carlinkit_dump
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)

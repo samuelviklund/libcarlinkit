@@ -1,0 +1,907 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * libcarlinkit - Main library implementation
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <errno.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "internal.h"
+
+/*
+ * Global state
+ */
+libusb_context *g_usb_ctx;
+libusb_hotplug_callback_handle g_hotplug_handle;
+carlinkit_hotplug_cb g_hotplug_callback;
+void *g_hotplug_user;
+pthread_mutex_t g_init_lock = PTHREAD_MUTEX_INITIALIZER;
+int g_init_count;
+
+/* Logging state */
+enum carlinkit_log_level g_log_level = CARLINKIT_LOG_INFO;
+carlinkit_log_cb g_log_callback;
+void *g_log_user;
+pthread_mutex_t g_log_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/*
+ * Error strings
+ */
+static const struct {
+	int code;
+	const char *msg;
+} error_table[] = {
+	{ CARLINKIT_OK,			"Success" },
+	{ CARLINKIT_ERR_NOMEM,		"Out of memory" },
+	{ CARLINKIT_ERR_INVALID_PARAM,	"Invalid parameter" },
+	{ CARLINKIT_ERR_NOT_FOUND,	"Dongle not found" },
+	{ CARLINKIT_ERR_BUSY,		"Device busy" },
+	{ CARLINKIT_ERR_TIMEOUT,	"Operation timed out" },
+	{ CARLINKIT_ERR_IO,		"I/O error" },
+	{ CARLINKIT_ERR_PROTOCOL,	"Protocol error" },
+	{ CARLINKIT_ERR_NOT_CONNECTED,	"Not connected" },
+	{ CARLINKIT_ERR_ALREADY_CONNECTED, "Already connected" },
+	{ CARLINKIT_ERR_USB,		"USB error" },
+	{ CARLINKIT_ERR_ASSET_MISSING,	"Asset file missing" },
+	{ CARLINKIT_ERR_ASSET_READ,	"Failed to read asset" },
+	{ CARLINKIT_ERR_THREAD,		"Thread error" },
+	{ CARLINKIT_ERR_PIPE,		"Pipe error" },
+	{ CARLINKIT_ERR_INTERRUPTED,	"Operation interrupted" },
+	{ CARLINKIT_ERR_USB_DISCONNECTED, "USB device disconnected" },
+	{ CARLINKIT_ERR_CONFIG,		"Invalid configuration" },
+};
+
+/*
+ * Get current time in milliseconds
+ */
+uint64_t carlinkit_get_time_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/*
+ * Internal logging function
+ */
+void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
+			    const char *fmt, ...)
+{
+	va_list ap;
+	char message[1024];
+	struct timespec ts;
+	struct tm tm;
+	const char *level_str;
+
+	if (level > g_log_level)
+		return;
+
+	va_start(ap, fmt);
+	vsnprintf(message, sizeof(message), fmt, ap);
+	va_end(ap);
+
+	pthread_mutex_lock(&g_log_lock);
+
+	if (g_log_callback) {
+		g_log_callback(level, func, message, g_log_user);
+	} else {
+		static const char *level_strings[] = {
+			"NONE", "ERROR", "WARN", "INFO", "DEBUG", "TRACE"
+		};
+		level_str = (level <= CARLINKIT_LOG_TRACE) ?
+			    level_strings[level] : "?";
+
+		clock_gettime(CLOCK_REALTIME, &ts);
+		localtime_r(&ts.tv_sec, &tm);
+
+		fprintf(stderr, "[%02d:%02d:%02d.%03ld] %5s %s: %s\n",
+			tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000,
+			level_str, func, message);
+	}
+
+	pthread_mutex_unlock(&g_log_lock);
+}
+
+/*
+ * Set log level
+ */
+void carlinkit_set_log_level(enum carlinkit_log_level level)
+{
+	g_log_level = level;
+}
+
+/*
+ * Get log level
+ */
+enum carlinkit_log_level carlinkit_get_log_level(void)
+{
+	return g_log_level;
+}
+
+/*
+ * Set log callback
+ */
+void carlinkit_set_log_callback(carlinkit_log_cb callback, void *user)
+{
+	pthread_mutex_lock(&g_log_lock);
+	g_log_callback = callback;
+	g_log_user = user;
+	pthread_mutex_unlock(&g_log_lock);
+}
+
+/*
+ * Error string lookup
+ */
+const char *carlinkit_strerror(int error)
+{
+	size_t i;
+
+	if (error >= 0)
+		return "Success";
+
+	/* Check for system errno */
+	if (error > -1000)
+		return strerror(-error);
+
+	/* Check library errors */
+	for (i = 0; i < ARRAY_SIZE(error_table); i++) {
+		if (error_table[i].code == error)
+			return error_table[i].msg;
+	}
+
+	return "Unknown error";
+}
+
+/*
+ * Version string
+ */
+const char *carlinkit_version(void)
+{
+	static char version[32];
+
+	if (!version[0]) {
+		snprintf(version, sizeof(version), "%d.%d.%d",
+			 CARLINKIT_VERSION_MAJOR,
+			 CARLINKIT_VERSION_MINOR,
+			 CARLINKIT_VERSION_PATCH);
+	}
+
+	return version;
+}
+
+/*
+ * Initialize configuration with defaults
+ */
+void carlinkit_config_init(struct carlinkit_config *config)
+{
+	if (!config)
+		return;
+
+	memset(config, 0, sizeof(*config));
+
+	config->display.width = 800;
+	config->display.height = 480;
+	config->display.fps = 30;
+
+	config->timeouts.usb_read_ms = CARLINKIT_DEFAULT_USB_READ_TIMEOUT;
+	config->timeouts.usb_write_ms = CARLINKIT_DEFAULT_USB_WRITE_TIMEOUT;
+	config->timeouts.connect_ms = CARLINKIT_DEFAULT_CONNECT_TIMEOUT;
+	config->timeouts.heartbeat_ms = CARLINKIT_DEFAULT_HEARTBEAT_INTERVAL;
+
+	config->box_name = NULL;  /* Will use default "CarlinKit" */
+	config->screen_dpi = 200;
+	config->night_mode = false;
+	config->left_hand_drive = true;
+}
+
+/*
+ * Validate configuration
+ */
+int carlinkit_config_validate(const struct carlinkit_config *config)
+{
+	if (!config)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (config->display.width < CARLINKIT_MIN_WIDTH ||
+	    config->display.width > CARLINKIT_MAX_WIDTH) {
+		log_error("width must be %d-%d (got %u)",
+			  CARLINKIT_MIN_WIDTH, CARLINKIT_MAX_WIDTH,
+			  config->display.width);
+		return CARLINKIT_ERR_CONFIG;
+	}
+
+	if (config->display.height < CARLINKIT_MIN_HEIGHT ||
+	    config->display.height > CARLINKIT_MAX_HEIGHT) {
+		log_error("height must be %d-%d (got %u)",
+			  CARLINKIT_MIN_HEIGHT, CARLINKIT_MAX_HEIGHT,
+			  config->display.height);
+		return CARLINKIT_ERR_CONFIG;
+	}
+
+	if (config->display.fps < CARLINKIT_MIN_FPS ||
+	    config->display.fps > CARLINKIT_MAX_FPS) {
+		log_error("fps must be %d-%d (got %u)",
+			  CARLINKIT_MIN_FPS, CARLINKIT_MAX_FPS,
+			  config->display.fps);
+		return CARLINKIT_ERR_CONFIG;
+	}
+
+	if (config->timeouts.usb_read_ms <= 0)
+		log_warn("usb_read_ms should be positive");
+
+	if (config->timeouts.usb_write_ms <= 0)
+		log_warn("usb_write_ms should be positive");
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Hotplug callback wrapper
+ */
+static int hotplug_callback(libusb_context *ctx, libusb_device *dev,
+			    libusb_hotplug_event event, void *user_data)
+{
+	bool connected;
+
+	(void)ctx;
+	(void)dev;
+	(void)user_data;
+
+	connected = (event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED);
+
+	log_info("hotplug event: %s", connected ? "connected" : "disconnected");
+
+	if (g_hotplug_callback)
+		g_hotplug_callback(connected, g_hotplug_user);
+
+	return 0;
+}
+
+/*
+ * Library initialization
+ */
+int carlinkit_init(void)
+{
+	int ret;
+
+	pthread_mutex_lock(&g_init_lock);
+
+	if (g_init_count > 0) {
+		g_init_count++;
+		pthread_mutex_unlock(&g_init_lock);
+		return CARLINKIT_OK;
+	}
+
+	ret = libusb_init(&g_usb_ctx);
+	if (ret < 0) {
+		log_error("libusb_init failed: %s", libusb_strerror(ret));
+		pthread_mutex_unlock(&g_init_lock);
+		return CARLINKIT_ERR_USB;
+	}
+
+	g_init_count = 1;
+	g_hotplug_handle = 0;
+	g_hotplug_callback = NULL;
+	g_hotplug_user = NULL;
+
+	log_info("library initialized, version %s", carlinkit_version());
+
+	pthread_mutex_unlock(&g_init_lock);
+	return CARLINKIT_OK;
+}
+
+/*
+ * Library cleanup
+ */
+void carlinkit_exit(void)
+{
+	pthread_mutex_lock(&g_init_lock);
+
+	if (g_init_count <= 0) {
+		pthread_mutex_unlock(&g_init_lock);
+		return;
+	}
+
+	g_init_count--;
+
+	if (g_init_count == 0) {
+		carlinkit_hotplug_unregister();
+
+		if (g_usb_ctx) {
+			libusb_exit(g_usb_ctx);
+			g_usb_ctx = NULL;
+		}
+
+		log_info("library shutdown");
+	}
+
+	pthread_mutex_unlock(&g_init_lock);
+}
+
+/*
+ * Hotplug registration
+ */
+int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
+{
+	int ret;
+
+	if (!callback)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (!g_usb_ctx)
+		return CARLINKIT_ERR_NOT_CONNECTED;
+
+	if (!libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG)) {
+		log_warn("hotplug not supported on this platform");
+		return CARLINKIT_ERR_USB;
+	}
+
+	pthread_mutex_lock(&g_init_lock);
+
+	if (g_hotplug_handle) {
+		pthread_mutex_unlock(&g_init_lock);
+		return CARLINKIT_ERR_BUSY;
+	}
+
+	ret = libusb_hotplug_register_callback(
+		g_usb_ctx,
+		LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED |
+		LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
+		LIBUSB_HOTPLUG_ENUMERATE,
+		CARLINKIT_USB_VENDOR_ID,
+		LIBUSB_HOTPLUG_MATCH_ANY,
+		LIBUSB_HOTPLUG_MATCH_ANY,
+		hotplug_callback,
+		NULL,
+		&g_hotplug_handle);
+
+	if (ret != LIBUSB_SUCCESS) {
+		log_error("hotplug registration failed: %s",
+			  libusb_strerror(ret));
+		pthread_mutex_unlock(&g_init_lock);
+		return CARLINKIT_ERR_USB;
+	}
+
+	g_hotplug_callback = callback;
+	g_hotplug_user = user;
+
+	log_info("hotplug callback registered");
+
+	pthread_mutex_unlock(&g_init_lock);
+	return CARLINKIT_OK;
+}
+
+/*
+ * Hotplug unregistration
+ */
+void carlinkit_hotplug_unregister(void)
+{
+	pthread_mutex_lock(&g_init_lock);
+
+	if (g_hotplug_handle && g_usb_ctx) {
+		libusb_hotplug_deregister_callback(g_usb_ctx, g_hotplug_handle);
+		g_hotplug_handle = 0;
+		g_hotplug_callback = NULL;
+		g_hotplug_user = NULL;
+		log_info("hotplug callback unregistered");
+	}
+
+	pthread_mutex_unlock(&g_init_lock);
+}
+
+/*
+ * Set state (internal helper)
+ */
+void carlinkit_set_state(struct carlinkit_ctx *ctx, enum carlinkit_state state)
+{
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->state = state;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	if (ctx->async_mode && ctx->callbacks.on_state)
+		ctx->callbacks.on_state(ctx, state, ctx->callbacks.user_data);
+}
+
+/*
+ * Create context
+ */
+struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
+{
+	struct carlinkit_ctx *ctx;
+	int ret;
+
+	if (!config) {
+		log_error("config is required");
+		return NULL;
+	}
+
+	ret = carlinkit_config_validate(config);
+	if (ret != CARLINKIT_OK)
+		return NULL;
+
+	ctx = calloc(1, sizeof(*ctx));
+	if (!ctx) {
+		log_error("failed to allocate context");
+		return NULL;
+	}
+
+	/* Copy configuration */
+	ctx->config = *config;
+	if (config->box_name) {
+		ctx->box_name = strdup(config->box_name);
+		if (!ctx->box_name) {
+			log_error("failed to allocate box_name");
+			goto err_free_ctx;
+		}
+	}
+
+	/* Apply timeout defaults if not set */
+	if (ctx->config.timeouts.usb_read_ms <= 0)
+		ctx->config.timeouts.usb_read_ms = CARLINKIT_DEFAULT_USB_READ_TIMEOUT;
+	if (ctx->config.timeouts.usb_write_ms <= 0)
+		ctx->config.timeouts.usb_write_ms = CARLINKIT_DEFAULT_USB_WRITE_TIMEOUT;
+	if (ctx->config.timeouts.connect_ms <= 0)
+		ctx->config.timeouts.connect_ms = CARLINKIT_DEFAULT_CONNECT_TIMEOUT;
+
+	/* Initialize state */
+	ctx->state = CARLINKIT_STATE_DISCONNECTED;
+	ctx->phone_type = CARLINKIT_PHONE_NONE;
+	ret = pthread_mutex_init(&ctx->state_lock, NULL);
+	if (ret != 0) {
+		log_error("failed to init state_lock");
+		goto err_free_box_name;
+	}
+
+	/* Initialize USB */
+	ctx->usb.read_timeout_ms = ctx->config.timeouts.usb_read_ms;
+	ctx->usb.write_timeout_ms = ctx->config.timeouts.usb_write_ms;
+	ret = pthread_mutex_init(&ctx->usb.write_lock, NULL);
+	if (ret != 0) {
+		log_error("failed to init write_lock");
+		goto err_destroy_state_lock;
+	}
+
+	/* Initialize ring buffer */
+	ret = carlinkit_ring_init(&ctx->ring, CARLINKIT_RING_BUFFER_SIZE);
+	if (ret != CARLINKIT_OK) {
+		log_error("failed to init ring buffer");
+		goto err_destroy_write_lock;
+	}
+
+	/* Initialize buffer pool */
+	ret = carlinkit_buffer_pool_init(&ctx->buffer_pool);
+	if (ret != CARLINKIT_OK) {
+		log_error("failed to init buffer pool");
+		goto err_free_ring;
+	}
+
+	/* Initialize message queue */
+	ret = carlinkit_queue_init(&ctx->msg_queue);
+	if (ret != CARLINKIT_OK) {
+		log_error("failed to init message queue");
+		goto err_free_pool;
+	}
+
+	/* Allocate read buffer */
+	ctx->read_buf = malloc(CARLINKIT_USB_BUFFER_SIZE);
+	if (!ctx->read_buf) {
+		log_error("failed to allocate read buffer");
+		goto err_free_queue;
+	}
+
+	/* Initialize NAL parser */
+	ret = carlinkit_nal_parser_init(&ctx->nal_parser);
+	if (ret != CARLINKIT_OK) {
+		log_error("failed to init NAL parser");
+		goto err_free_read_buf;
+	}
+
+	/* Initialize statistics */
+	carlinkit_stats_init(&ctx->stats);
+
+	/* Initialize pipe for stop signaling */
+	ctx->stop_pipe[0] = -1;
+	ctx->stop_pipe[1] = -1;
+
+	log_info("context created: %ux%u@%u",
+		 ctx->config.display.width,
+		 ctx->config.display.height,
+		 ctx->config.display.fps);
+
+	return ctx;
+
+err_free_read_buf:
+	free(ctx->read_buf);
+err_free_queue:
+	carlinkit_queue_free(&ctx->msg_queue);
+err_free_pool:
+	carlinkit_buffer_pool_free(&ctx->buffer_pool);
+err_free_ring:
+	carlinkit_ring_free(&ctx->ring);
+err_destroy_write_lock:
+	pthread_mutex_destroy(&ctx->usb.write_lock);
+err_destroy_state_lock:
+	pthread_mutex_destroy(&ctx->state_lock);
+err_free_box_name:
+	free(ctx->box_name);
+err_free_ctx:
+	free(ctx);
+	return NULL;
+}
+
+/*
+ * Free context
+ */
+void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
+{
+	if (!ctx)
+		return;
+
+	/* Stop if running */
+	carlinkit_stop(ctx);
+	carlinkit_disconnect(ctx);
+
+	/* Free resources */
+	carlinkit_nal_parser_free(&ctx->nal_parser);
+	free(ctx->read_buf);
+	carlinkit_queue_free(&ctx->msg_queue);
+	carlinkit_buffer_pool_free(&ctx->buffer_pool);
+	carlinkit_ring_free(&ctx->ring);
+	pthread_mutex_destroy(&ctx->usb.write_lock);
+	pthread_mutex_destroy(&ctx->state_lock);
+	free(ctx->box_name);
+	free(ctx);
+
+	log_info("context freed");
+}
+
+/*
+ * Get current state
+ */
+enum carlinkit_state carlinkit_get_state(struct carlinkit_ctx *ctx)
+{
+	enum carlinkit_state state;
+
+	if (!ctx)
+		return CARLINKIT_STATE_DISCONNECTED;
+
+	pthread_mutex_lock(&ctx->state_lock);
+	state = ctx->state;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return state;
+}
+
+/*
+ * Get phone type
+ */
+enum carlinkit_phone_type carlinkit_get_phone_type(struct carlinkit_ctx *ctx)
+{
+	enum carlinkit_phone_type type;
+
+	if (!ctx)
+		return CARLINKIT_PHONE_NONE;
+
+	pthread_mutex_lock(&ctx->state_lock);
+	type = ctx->phone_type;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return type;
+}
+
+/*
+ * Connect to dongle
+ */
+int carlinkit_connect(struct carlinkit_ctx *ctx)
+{
+	int ret;
+
+	if (!ctx)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (!g_usb_ctx)
+		return CARLINKIT_ERR_NOT_CONNECTED;
+
+	if (carlinkit_get_state(ctx) != CARLINKIT_STATE_DISCONNECTED)
+		return CARLINKIT_ERR_ALREADY_CONNECTED;
+
+	carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTING);
+
+	/* Open USB device */
+	ret = carlinkit_usb_open(&ctx->usb);
+	if (ret != CARLINKIT_OK) {
+		log_error("failed to open USB device");
+		carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
+		return ret;
+	}
+
+	carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
+	log_info("connected to dongle");
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Disconnect from dongle
+ */
+int carlinkit_disconnect(struct carlinkit_ctx *ctx)
+{
+	if (!ctx)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED)
+		return CARLINKIT_OK;
+
+	/* Stop reader thread if running */
+	carlinkit_stop(ctx);
+
+	/* Close USB */
+	carlinkit_usb_close(&ctx->usb);
+
+	carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
+	ctx->phone_type = CARLINKIT_PHONE_NONE;
+
+	log_info("disconnected from dongle");
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Handle disconnect event
+ */
+void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
+				 enum carlinkit_disconnect_reason reason)
+{
+	struct carlinkit_msg msg;
+
+	log_warn("disconnect: reason=%d", reason);
+
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->disconnect_reason = reason;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	if (ctx->async_mode && ctx->callbacks.on_disconnect) {
+		ctx->callbacks.on_disconnect(ctx, reason,
+					     ctx->callbacks.user_data);
+	} else if (!ctx->async_mode) {
+		msg.type = CARLINKIT_MSG_DISCONNECT;
+		msg.disconnect = reason;
+		carlinkit_queue_push(&ctx->msg_queue, &msg);
+	}
+}
+
+/*
+ * Start async mode
+ */
+int carlinkit_start(struct carlinkit_ctx *ctx,
+		    const struct carlinkit_callbacks *callbacks)
+{
+	int ret;
+
+	if (!ctx)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED)
+		return CARLINKIT_ERR_NOT_CONNECTED;
+
+	if (atomic_load(&ctx->reader_running))
+		return CARLINKIT_ERR_BUSY;
+
+	/* Set up callbacks */
+	if (callbacks) {
+		ctx->callbacks = *callbacks;
+		ctx->async_mode = true;
+	} else {
+		memset(&ctx->callbacks, 0, sizeof(ctx->callbacks));
+		ctx->async_mode = false;
+	}
+
+	/* Create stop pipe */
+	if (pipe(ctx->stop_pipe) < 0) {
+		log_error("failed to create stop pipe: %s", strerror(errno));
+		return CARLINKIT_ERR_PIPE;
+	}
+
+	/* Reset statistics */
+	carlinkit_stats_reset(&ctx->stats);
+
+	/* Start heartbeat thread FIRST (like reference code) */
+	if (ctx->config.timeouts.heartbeat_ms > 0) {
+		atomic_store(&ctx->heartbeat_running, true);
+		ret = pthread_create(&ctx->heartbeat_thread, NULL,
+				     carlinkit_heartbeat_thread, ctx);
+		if (ret != 0) {
+			log_warn("failed to create heartbeat thread: %s",
+				 strerror(ret));
+			atomic_store(&ctx->heartbeat_running, false);
+			/* Continue without heartbeat */
+		}
+	}
+
+	/* Start reader thread */
+	atomic_store(&ctx->reader_running, true);
+	ret = pthread_create(&ctx->reader_thread, NULL,
+			     carlinkit_reader_thread, ctx);
+	if (ret != 0) {
+		log_error("failed to create reader thread: %s", strerror(ret));
+		atomic_store(&ctx->reader_running, false);
+		atomic_store(&ctx->heartbeat_running, false);
+		close(ctx->stop_pipe[0]);
+		close(ctx->stop_pipe[1]);
+		ctx->stop_pipe[0] = -1;
+		ctx->stop_pipe[1] = -1;
+		return CARLINKIT_ERR_THREAD;
+	}
+
+	/* Give threads time to start */
+	usleep(50000);  /* 50ms */
+
+	/* NOW run initialization sequence (after threads are running) */
+	ret = carlinkit_init_sequence(ctx);
+	if (ret != CARLINKIT_OK) {
+		log_error("initialization sequence failed");
+		/* Stop threads */
+		carlinkit_stop(ctx);
+		return ret;
+	}
+
+	/* Send wifiConnect after 1 second delay (as per node-carplay) */
+	usleep(1000000);  /* 1 second */
+	ret = carlinkit_send_command(ctx, CARLINKIT_CMD_WIFI_CONNECT);
+	if (ret != CARLINKIT_OK) {
+		log_warn("failed to send wifiConnect command");
+	}
+
+	carlinkit_set_state(ctx, CARLINKIT_STATE_STREAMING);
+	log_info("streaming started");
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Stop async mode
+ */
+int carlinkit_stop(struct carlinkit_ctx *ctx)
+{
+	uint8_t dummy = 1;
+
+	if (!ctx)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (!atomic_load(&ctx->reader_running))
+		return CARLINKIT_OK;
+
+	/* Signal threads to stop */
+	atomic_store(&ctx->reader_running, false);
+	atomic_store(&ctx->heartbeat_running, false);
+
+	if (ctx->stop_pipe[1] >= 0) {
+		if (write(ctx->stop_pipe[1], &dummy, 1) < 0)
+			log_warn("failed to write to stop pipe");
+	}
+
+	/* Wait for reader thread */
+	pthread_join(ctx->reader_thread, NULL);
+
+	/* Wait for heartbeat thread if running */
+	if (ctx->config.timeouts.heartbeat_ms > 0) {
+		pthread_join(ctx->heartbeat_thread, NULL);
+	}
+
+	/* Close pipe */
+	if (ctx->stop_pipe[0] >= 0) {
+		close(ctx->stop_pipe[0]);
+		ctx->stop_pipe[0] = -1;
+	}
+	if (ctx->stop_pipe[1] >= 0) {
+		close(ctx->stop_pipe[1]);
+		ctx->stop_pipe[1] = -1;
+	}
+
+	ctx->async_mode = false;
+
+	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_STREAMING)
+		carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
+
+	log_info("streaming stopped");
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Receive message (sync mode)
+ */
+int carlinkit_recv_message(struct carlinkit_ctx *ctx,
+			   struct carlinkit_msg *msg,
+			   int timeout_ms)
+{
+	if (!ctx || !msg)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (ctx->async_mode)
+		return CARLINKIT_ERR_BUSY;
+
+	return carlinkit_queue_pop(&ctx->msg_queue, msg, timeout_ms);
+}
+
+/*
+ * Free message
+ */
+void carlinkit_msg_free(struct carlinkit_msg *msg)
+{
+	if (!msg)
+		return;
+
+	switch (msg->type) {
+	case CARLINKIT_MSG_VIDEO:
+		free(msg->video.nal_data);
+		break;
+	case CARLINKIT_MSG_AUDIO:
+		free(msg->audio.pcm_data);
+		break;
+	case CARLINKIT_MSG_MEDIA:
+		free((void *)msg->media.title);
+		free((void *)msg->media.artist);
+		free((void *)msg->media.album);
+		break;
+	default:
+		break;
+	}
+
+	memset(msg, 0, sizeof(*msg));
+}
+
+/*
+ * Get statistics
+ */
+int carlinkit_get_stats(struct carlinkit_ctx *ctx, struct carlinkit_stats *stats)
+{
+	uint64_t now;
+
+	if (!ctx || !stats)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	now = carlinkit_get_time_ms();
+
+	stats->video_bytes = atomic_load(&ctx->stats.video_bytes);
+	stats->audio_bytes = atomic_load(&ctx->stats.audio_bytes);
+	stats->video_frames = atomic_load(&ctx->stats.video_frames);
+	stats->audio_packets = atomic_load(&ctx->stats.audio_packets);
+	stats->usb_read_errors = atomic_load(&ctx->stats.usb_read_errors);
+	stats->usb_write_errors = atomic_load(&ctx->stats.usb_write_errors);
+	stats->protocol_errors = atomic_load(&ctx->stats.protocol_errors);
+
+	pthread_mutex_lock(&ctx->stats.fps_lock);
+	stats->fps_current = ctx->stats.fps_current;
+	if (ctx->stats.start_time_ms > 0 && now > ctx->stats.start_time_ms) {
+		uint64_t elapsed = now - ctx->stats.start_time_ms;
+		if (elapsed > 0) {
+			stats->fps_average = (ctx->stats.fps_total_frames * 1000) / elapsed;
+		}
+	}
+	pthread_mutex_unlock(&ctx->stats.fps_lock);
+
+	if (ctx->stats.start_time_ms > 0)
+		stats->uptime_ms = now - ctx->stats.start_time_ms;
+	else
+		stats->uptime_ms = 0;
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Reset statistics
+ */
+void carlinkit_reset_stats(struct carlinkit_ctx *ctx)
+{
+	if (!ctx)
+		return;
+
+	carlinkit_stats_reset(&ctx->stats);
+}
