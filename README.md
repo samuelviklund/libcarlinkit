@@ -53,78 +53,76 @@ cmake -DCARLINKIT_DEBUG=ON ..
 ```c
 #include <carlinkit/carlinkit.h>
 
-void on_video(struct carlinkit_ctx *ctx,
-              const uint8_t *nal_data, size_t nal_len,
-              uint8_t nal_type, void *user)
+void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
+	      size_t nal_len, uint8_t nal_type, void *user)
 {
-    /* Process H.264 NAL unit */
+	/* Process H.264 NAL unit */
 }
 
 void on_audio(struct carlinkit_ctx *ctx,
-              const struct carlinkit_audio_info *info,
-              const uint8_t *pcm_data, size_t pcm_len,
-              void *user)
+	      const struct carlinkit_audio_info *info,
+	      const uint8_t *pcm_data, size_t pcm_len, void *user)
 {
-    /* Process PCM audio */
+	/* Process PCM audio */
 }
 
 void on_disconnect(struct carlinkit_ctx *ctx,
-                   enum carlinkit_disconnect_reason reason,
-                   void *user)
+		   enum carlinkit_disconnect_reason reason, void *user)
 {
-    /* Handle unexpected disconnection */
+	/* Handle unexpected disconnection */
 }
 
 int main(void)
 {
-    struct carlinkit_config config;
-    struct carlinkit_callbacks callbacks = {0};
+	struct carlinkit_config config;
+	struct carlinkit_callbacks callbacks = {0};
 
-    /* Initialize with defaults */
-    carlinkit_config_init(&config);
-    config.display.width = 800;
-    config.display.height = 480;
-    config.display.fps = 30;
+	/* Initialize with defaults */
+	carlinkit_config_init(&config);
+	config.display.width = 800;
+	config.display.height = 480;
+	config.display.fps = 30;
 
-    /* Optional settings */
-    config.box_name = "MyCarPlay";  /* Device name shown on phone */
-    config.screen_dpi = 200;
-    config.timeouts.heartbeat_ms = 2000;  /* 0 to disable */
+	/* Optional settings */
+	config.box_name = "MyCarPlay"; /* Device name shown on phone */
+	config.screen_dpi = 200;
+	config.timeouts.heartbeat_ms = 2000; /* 0 to disable */
 
-    /* Initialize library */
-    carlinkit_init();
+	/* Initialize library */
+	carlinkit_init();
 
-    /* Set log level (optional) */
-    carlinkit_set_log_level(CARLINKIT_LOG_INFO);
+	/* Set log level (optional) */
+	carlinkit_set_log_level(CARLINKIT_LOG_INFO);
 
-    /* Create context */
-    struct carlinkit_ctx *ctx = carlinkit_ctx_new(&config);
+	/* Create context */
+	struct carlinkit_ctx *ctx = carlinkit_ctx_new(&config);
 
-    /* Connect to dongle */
-    carlinkit_connect(ctx);
+	/* Connect to dongle */
+	carlinkit_connect(ctx);
 
-    /* Set up callbacks */
-    callbacks.on_video = on_video;
-    callbacks.on_audio = on_audio;
-    callbacks.on_disconnect = on_disconnect;
+	/* Set up callbacks */
+	callbacks.on_video = on_video;
+	callbacks.on_audio = on_audio;
+	callbacks.on_disconnect = on_disconnect;
 
-    /* Start streaming */
-    carlinkit_start(ctx, &callbacks);
+	/* Start streaming */
+	carlinkit_start(ctx, &callbacks);
 
-    /* ... main loop ... */
+	/* ... main loop ... */
 
-    /* Get statistics */
-    struct carlinkit_stats stats;
-    carlinkit_get_stats(ctx, &stats);
-    printf("FPS: %u, Frames: %llu\n", stats.fps_current, stats.video_frames);
+	/* Get statistics */
+	struct carlinkit_stats stats;
+	carlinkit_get_stats(ctx, &stats);
+	printf("FPS: %u, Frames: %llu\n",
+	       stats.fps_current, stats.video_frames);
 
-    /* Cleanup */
-    carlinkit_stop(ctx);
-    carlinkit_disconnect(ctx);
-    carlinkit_ctx_free(ctx);
-    carlinkit_exit();
+	/* Cleanup */
+	carlinkit_stop(ctx);
+	carlinkit_disconnect(ctx);
+	carlinkit_ctx_free(ctx);
+	carlinkit_exit();
 
-    return 0;
+	return 0;
 }
 ```
 
@@ -132,24 +130,24 @@ int main(void)
 
 ```c
 struct carlinkit_config config;
-carlinkit_config_init(&config);  /* Initialize with defaults */
+carlinkit_config_init(&config); /* Initialize with defaults */
 
 /* Display settings */
-config.display.width = 1280;     /* 320-1920 */
-config.display.height = 720;     /* 240-1080 */
-config.display.fps = 60;         /* 1-60 */
+config.display.width = 1280;    /* 320-1920 */
+config.display.height = 720;    /* 240-1080 */
+config.display.fps = 60;        /* 1-60 */
 
 /* Device settings */
-config.box_name = "MyCarPlay";   /* Name shown on phone (default: CarlinKit) */
-config.screen_dpi = 200;         /* Screen DPI (default: 200) */
+config.box_name = "MyCarPlay";  /* Name shown on phone (default: CarlinKit) */
+config.screen_dpi = 200;        /* Screen DPI (default: 200) */
 config.night_mode = false;
 config.left_hand_drive = false;
 
 /* Timeout settings (milliseconds) */
-config.timeouts.usb_read_ms = 100;     /* default: 100 */
-config.timeouts.usb_write_ms = 1000;   /* default: 1000 */
-config.timeouts.connect_ms = 10000;    /* default: 10000 */
-config.timeouts.heartbeat_ms = 2000;   /* default: 2000, 0 to disable */
+config.timeouts.usb_read_ms = 100;    /* default: 100 */
+config.timeouts.usb_write_ms = 1000;  /* default: 1000 */
+config.timeouts.connect_ms = 10000;   /* default: 10000 */
+config.timeouts.heartbeat_ms = 2000;  /* default: 2000, 0 to disable */
 
 /* Validate configuration */
 int ret = carlinkit_config_validate(&config);
@@ -163,9 +161,9 @@ carlinkit_set_log_level(CARLINKIT_LOG_DEBUG);
 
 /* Custom log callback */
 void my_log(enum carlinkit_log_level level, const char *func,
-            const char *message, void *user)
+	    const char *message, void *user)
 {
-    printf("[%s] %s\n", func, message);
+	printf("[%s] %s\n", func, message);
 }
 carlinkit_set_log_callback(my_log, NULL);
 ```
@@ -180,8 +178,8 @@ carlinkit_send_touch(ctx, x, y, CARLINKIT_TOUCH_UP);
 
 /* Multi-touch */
 struct carlinkit_touch_point points[] = {
-    { .id = 0, .x = 100, .y = 200, .action = CARLINKIT_TOUCH_DOWN },
-    { .id = 1, .x = 300, .y = 400, .action = CARLINKIT_TOUCH_DOWN },
+	{.id = 0, .x = 100, .y = 200, .action = CARLINKIT_TOUCH_DOWN},
+	{.id = 1, .x = 300, .y = 400, .action = CARLINKIT_TOUCH_DOWN},
 };
 carlinkit_send_multitouch(ctx, points, 2);
 ```
@@ -203,11 +201,13 @@ struct carlinkit_stats stats;
 carlinkit_get_stats(ctx, &stats);
 
 printf("Video: %llu frames, %llu bytes, %u fps\n",
-       stats.video_frames, stats.video_bytes, stats.fps_current);
+       stats.video_frames, stats.video_bytes,
+       stats.fps_current);
 printf("Audio: %llu packets, %llu bytes\n",
        stats.audio_packets, stats.audio_bytes);
 printf("Errors: read=%u, write=%u, protocol=%u\n",
-       stats.usb_read_errors, stats.usb_write_errors, stats.protocol_errors);
+       stats.usb_read_errors, stats.usb_write_errors,
+       stats.protocol_errors);
 printf("Uptime: %llu ms\n", stats.uptime_ms);
 
 /* Reset statistics */
@@ -239,7 +239,8 @@ All functions return error codes from `enum carlinkit_error`:
 ```c
 int ret = carlinkit_connect(ctx);
 if (ret != CARLINKIT_OK) {
-    fprintf(stderr, "Error: %s\n", carlinkit_strerror(ret));
+	fprintf(stderr, "Error: %s\n",
+		carlinkit_strerror(ret));
 }
 ```
 
