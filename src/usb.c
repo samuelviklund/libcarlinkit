@@ -5,6 +5,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "internal.h"
 
@@ -90,31 +91,33 @@ static int find_endpoints(struct carlinkit_usb *usb, libusb_device *dev)
 }
 
 /*
- * Open USB device
+ * USB reset wait time in microseconds (3 seconds)
+ *
+ * After a USB device reset, the device temporarily disappears from the bus
+ * and re-enumerates. We must wait for this to complete before re-opening.
  */
-int carlinkit_usb_open(struct carlinkit_usb *usb)
+#define USB_RESET_WAIT_US (3 * 1000 * 1000)
+
+/*
+ * Find the first Carlinkit device on the USB bus
+ */
+static libusb_device *find_device(void)
 {
 	libusb_device **list;
 	libusb_device *found = NULL;
 	struct libusb_device_descriptor desc;
 	ssize_t count;
 	ssize_t i;
-	int ret;
 
-	if (!g_usb_ctx)
-		return CARLINKIT_ERR_NOT_CONNECTED;
-
-	/* Find device */
 	count = libusb_get_device_list(g_usb_ctx, &list);
 	if (count < 0) {
 		log_error("failed to get device list: %s",
 			  libusb_strerror((int)count));
-		return CARLINKIT_ERR_USB;
+		return NULL;
 	}
 
 	for (i = 0; i < count; i++) {
-		ret = libusb_get_device_descriptor(list[i], &desc);
-		if (ret < 0)
+		if (libusb_get_device_descriptor(list[i], &desc) < 0)
 			continue;
 
 		if (is_carlinkit_device(&desc)) {
@@ -128,16 +131,63 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 
 	libusb_free_device_list(list, 1);
 
-	if (!found) {
+	return found;
+}
+
+/*
+ * Open USB device
+ *
+ * Performs a USB device reset before initialization to ensure a clean state.
+ * This allows reconnection without physically unplugging the dongle.
+ */
+int carlinkit_usb_open(struct carlinkit_usb *usb)
+{
+	libusb_device *dev;
+	libusb_device_handle *handle;
+	int ret;
+
+	if (!g_usb_ctx)
+		return CARLINKIT_ERR_NOT_CONNECTED;
+
+	/* Find device */
+	dev = find_device();
+	if (!dev) {
 		log_error("no Carlinkit device found");
 		return CARLINKIT_ERR_NOT_FOUND;
 	}
 
-	/* Open device */
-	ret = libusb_open(found, &usb->handle);
+	/* Open, reset, close - device re-enumerates after reset */
+	ret = libusb_open(dev, &handle);
+	libusb_unref_device(dev);
 	if (ret < 0) {
 		log_error("failed to open device: %s", libusb_strerror(ret));
-		libusb_unref_device(found);
+		return CARLINKIT_ERR_USB;
+	}
+
+	log_info("resetting USB device");
+	ret = libusb_reset_device(handle);
+	libusb_close(handle);
+
+	if (ret < 0) {
+		log_error("failed to reset device: %s", libusb_strerror(ret));
+		return CARLINKIT_ERR_USB;
+	}
+
+	/* Wait for device to re-enumerate on the bus */
+	usleep(USB_RESET_WAIT_US);
+
+	/* Re-find device after reset */
+	dev = find_device();
+	if (!dev) {
+		log_error("device not found after reset");
+		return CARLINKIT_ERR_NOT_FOUND;
+	}
+
+	/* Re-open device */
+	ret = libusb_open(dev, &usb->handle);
+	libusb_unref_device(dev);
+	if (ret < 0) {
+		log_error("failed to re-open device: %s", libusb_strerror(ret));
 		return CARLINKIT_ERR_USB;
 	}
 
@@ -152,7 +202,6 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 
 	/* Find endpoints */
 	ret = find_endpoints(usb, libusb_get_device(usb->handle));
-	libusb_unref_device(found);
 	if (ret != CARLINKIT_OK) {
 		libusb_close(usb->handle);
 		usb->handle = NULL;
@@ -168,6 +217,17 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 		usb->handle = NULL;
 		return CARLINKIT_ERR_USB;
 	}
+
+	/* Clear endpoint halt conditions from any previous session */
+	ret = libusb_clear_halt(usb->handle, usb->ep_in);
+	if (ret < 0)
+		log_warn("failed to clear halt on ep_in: %s",
+			 libusb_strerror(ret));
+
+	ret = libusb_clear_halt(usb->handle, usb->ep_out);
+	if (ret < 0)
+		log_warn("failed to clear halt on ep_out: %s",
+			 libusb_strerror(ret));
 
 	log_info("USB device opened");
 

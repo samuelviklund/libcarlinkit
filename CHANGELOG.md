@@ -8,6 +8,11 @@
 - Add `on_request_host_ui` callback fired when the user taps the "back to car" button
 - Add `CARLINKIT_MSG_REQUEST_HOST_UI` sync message type
 
+### Bug Fixes
+
+- Perform USB device reset on connect to allow reconnection without physical unplug
+- Clear endpoint halt conditions after USB reset to prevent stale endpoint state
+
 ## 0.1.1
 
 ### Bug Fixes
