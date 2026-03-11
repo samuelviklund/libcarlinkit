@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Bug Fixes
+
+- Fix USB reset failing with "Entity not found" by detaching kernel driver before reset
+
 ## 0.2.0
 
 ### New Features

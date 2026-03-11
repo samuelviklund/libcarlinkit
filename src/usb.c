@@ -156,12 +156,19 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 		return CARLINKIT_ERR_NOT_FOUND;
 	}
 
-	/* Open, reset, close - device re-enumerates after reset */
+	/* Open, detach kernel driver, reset, close */
 	ret = libusb_open(dev, &handle);
 	libusb_unref_device(dev);
 	if (ret < 0) {
 		log_error("failed to open device: %s", libusb_strerror(ret));
 		return CARLINKIT_ERR_USB;
+	}
+
+	if (libusb_kernel_driver_active(handle, 0) == 1) {
+		ret = libusb_detach_kernel_driver(handle, 0);
+		if (ret < 0)
+			log_warn("failed to detach kernel driver: %s",
+				 libusb_strerror(ret));
 	}
 
 	log_info("resetting USB device");
