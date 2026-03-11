@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 1
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_MINOR 2
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -213,11 +213,21 @@ struct carlinkit_timeout_config {
 };
 
 /*
+ * OEM icon configuration for the "back to car" button in CarPlay
+ */
+struct carlinkit_oem_icon {
+	const uint8_t *data; /* PNG image data (NULL = no icon) */
+	size_t size;	     /* Size of PNG data in bytes */
+	const char *label;   /* Button label (NULL = no label) */
+};
+
+/*
  * Dongle configuration
  */
 struct carlinkit_config {
 	struct carlinkit_display_config display;
 	struct carlinkit_timeout_config timeouts;
+	struct carlinkit_oem_icon oem_icon;
 	const char *box_name; /* Device name (default: "CarlinKit") */
 	uint32_t screen_dpi;  /* Screen DPI (default: 200) */
 	bool night_mode;
@@ -268,6 +278,9 @@ typedef void (*carlinkit_disconnect_cb)(struct carlinkit_ctx *ctx,
 					enum carlinkit_disconnect_reason reason,
 					void *user);
 
+typedef void (*carlinkit_request_host_ui_cb)(struct carlinkit_ctx *ctx,
+					     void *user);
+
 typedef void (*carlinkit_hotplug_cb)(bool connected, void *user);
 
 typedef void (*carlinkit_log_cb)(enum carlinkit_log_level level,
@@ -284,6 +297,7 @@ struct carlinkit_callbacks {
 	carlinkit_state_cb on_state;
 	carlinkit_phone_cb on_phone;
 	carlinkit_disconnect_cb on_disconnect;
+	carlinkit_request_host_ui_cb on_request_host_ui;
 	void *user_data;
 };
 
@@ -297,6 +311,7 @@ enum carlinkit_msg_type {
 	CARLINKIT_MSG_STATE = 4,
 	CARLINKIT_MSG_PHONE = 5,
 	CARLINKIT_MSG_DISCONNECT = 6,
+	CARLINKIT_MSG_REQUEST_HOST_UI = 7,
 };
 
 /*

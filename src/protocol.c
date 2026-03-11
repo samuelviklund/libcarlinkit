@@ -22,6 +22,14 @@
 #define FILENAME_BOX_NAME    "/tmp/box_name"
 
 /*
+ * OEM icon file paths on the dongle
+ */
+#define FILENAME_ICON_120     "/etc/icon_120x120.png"
+#define FILENAME_ICON_180     "/etc/icon_180x180.png"
+#define FILENAME_ICON_256     "/etc/icon_256x256.png"
+#define FILENAME_AIRPLAY_CONF "/etc/airplay.conf"
+
+/*
  * Default box name
  */
 #define DEFAULT_BOX_NAME "CarlinKit"
@@ -304,6 +312,62 @@ int carlinkit_send_heartbeat(struct carlinkit_ctx *ctx)
 }
 
 /*
+ * Send OEM icon files and airplay.conf for the "back to car" button
+ */
+static int send_oem_icon(struct carlinkit_ctx *ctx)
+{
+	const struct carlinkit_oem_icon *icon = &ctx->config.oem_icon;
+	const char *box_name;
+	char conf[512];
+	int ret;
+
+	if (!icon->data || icon->size == 0)
+		return CARLINKIT_OK;
+
+	/* Send icon PNG to all three size paths */
+	ret = send_config_file(ctx, FILENAME_ICON_120, icon->data, icon->size);
+	if (ret != CARLINKIT_OK) {
+		log_warn("failed to send icon 120x120");
+		return ret;
+	}
+
+	ret = send_config_file(ctx, FILENAME_ICON_180, icon->data, icon->size);
+	if (ret != CARLINKIT_OK)
+		log_warn("failed to send icon 180x180");
+
+	ret = send_config_file(ctx, FILENAME_ICON_256, icon->data, icon->size);
+	if (ret != CARLINKIT_OK)
+		log_warn("failed to send icon 256x256");
+
+	/* Build and send airplay.conf */
+	box_name = ctx->box_name ? ctx->box_name : DEFAULT_BOX_NAME;
+
+	if (icon->label) {
+		snprintf(conf, sizeof(conf),
+			 "oemIconVisible = 1\n"
+			 "name = %s\n"
+			 "oemIconPath = /etc/oem_icon.png\n"
+			 "oemIconLabel = %s\n",
+			 box_name, icon->label);
+	} else {
+		snprintf(conf, sizeof(conf),
+			 "oemIconVisible = 1\n"
+			 "name = %s\n"
+			 "oemIconPath = /etc/oem_icon.png\n",
+			 box_name);
+	}
+
+	ret = send_config_file(ctx, FILENAME_AIRPLAY_CONF, conf,
+			       strlen(conf) + 1);
+	if (ret != CARLINKIT_OK)
+		log_warn("failed to send airplay.conf");
+
+	log_info("OEM icon sent");
+
+	return CARLINKIT_OK;
+}
+
+/*
  * Send box settings (JSON format) - required for touch to work
  */
 static int send_box_settings(struct carlinkit_ctx *ctx)
@@ -377,27 +441,32 @@ int carlinkit_init_sequence(struct carlinkit_ctx *ctx)
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send box name");
 
-	/* 7. Send box settings (JSON) */
+	/* 7. Send OEM icon and airplay.conf (if configured) */
+	ret = send_oem_icon(ctx);
+	if (ret != CARLINKIT_OK)
+		log_warn("failed to send OEM icon");
+
+	/* 8. Send box settings (JSON) */
 	ret = send_box_settings(ctx);
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send box settings");
 
-	/* 8. Send wifiEnable command */
+	/* 9. Send wifiEnable command */
 	ret = send_command_value(ctx, CARLINKIT_CMD_WIFI_ENABLE);
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send wifiEnable command");
 
-	/* 9. Send wifi5g command (or wifi24g) */
+	/* 10. Send wifi5g command (or wifi24g) */
 	ret = send_command_value(ctx, CARLINKIT_CMD_WIFI_5G);
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send wifi5g command");
 
-	/* 10. Send mic command (os mic, not box mic) */
+	/* 11. Send mic command (os mic, not box mic) */
 	ret = send_command_value(ctx, CARLINKIT_CMD_MIC);
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send mic command");
 
-	/* 11. Send audioTransferOff command */
+	/* 12. Send audioTransferOff command */
 	ret = send_command_value(ctx, CARLINKIT_CMD_AUDIO_TRANSFER_OFF);
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send audioTransferOff command");

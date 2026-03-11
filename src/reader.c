@@ -355,6 +355,40 @@ static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
 }
 
 /*
+ * Process command message
+ */
+static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
+			   size_t len)
+{
+	uint32_t value;
+	struct carlinkit_msg msg;
+
+	if (len < sizeof(uint32_t)) {
+		log_warn("command packet too short");
+		return CARLINKIT_ERR_PROTOCOL;
+	}
+
+	memcpy(&value, data, sizeof(value));
+	value = le32toh(value);
+
+	log_debug("command: %u", value);
+
+	if (value == CARLINKIT_CMD_REQUEST_HOST_UI) {
+		log_info("request host UI (back to car)");
+
+		if (ctx->async_mode && ctx->callbacks.on_request_host_ui) {
+			ctx->callbacks.on_request_host_ui(
+				ctx, ctx->callbacks.user_data);
+		} else if (!ctx->async_mode) {
+			msg.type = CARLINKIT_MSG_REQUEST_HOST_UI;
+			carlinkit_queue_push(&ctx->msg_queue, &msg);
+		}
+	}
+
+	return CARLINKIT_OK;
+}
+
+/*
  * Process incoming message
  */
 int carlinkit_process_message(struct carlinkit_ctx *ctx,
@@ -404,8 +438,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		break;
 
 	case CARLINKIT_WIRE_COMMAND:
-		log_debug("command message: len=%u", len);
-		break;
+		return process_command(ctx, payload, len);
 
 	case CARLINKIT_WIRE_BT_ADDR:
 		log_debug("bluetooth address message");

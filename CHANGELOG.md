@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+### New Features
+
+- Add OEM icon support for the "back to car" button in CarPlay (`oem_icon` config field)
+- Add `on_request_host_ui` callback fired when the user taps the "back to car" button
+- Add `CARLINKIT_MSG_REQUEST_HOST_UI` sync message type
+
 ## 0.1.1
 
 ### Bug Fixes

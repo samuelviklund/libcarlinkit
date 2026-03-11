@@ -18,5 +18,8 @@ cmake-build-*/
 .cache/
 compile_commands.json
 
+# Claude
+CLAUDE.md
+
 # OS
 .DS_Store
