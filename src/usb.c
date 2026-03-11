@@ -140,17 +140,28 @@ static libusb_device *find_device(void)
  * Performs a USB device reset before initialization to ensure a clean state.
  * This allows reconnection without physically unplugging the dongle.
  */
-int carlinkit_usb_open(struct carlinkit_usb *usb)
+/*
+ * Retry interval when waiting for device to appear (milliseconds)
+ */
+#define FIND_RETRY_INTERVAL_MS 500
+
+int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 {
 	libusb_device *dev;
 	libusb_device_handle *handle;
+	int elapsed_ms = 0;
 	int ret;
 
 	if (!g_usb_ctx)
 		return CARLINKIT_ERR_NOT_CONNECTED;
 
-	/* Find device */
+	/* Find device, retrying until timeout */
 	dev = find_device();
+	while (!dev && elapsed_ms < timeout_ms) {
+		usleep(FIND_RETRY_INTERVAL_MS * 1000);
+		elapsed_ms += FIND_RETRY_INTERVAL_MS;
+		dev = find_device();
+	}
 	if (!dev) {
 		log_error("no Carlinkit device found");
 		return CARLINKIT_ERR_NOT_FOUND;
@@ -171,6 +182,20 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 				 libusb_strerror(ret));
 	}
 
+	/*
+	 * Suppress hotplug callback during reset — the device will
+	 * momentarily disappear from the bus and re-enumerate, which
+	 * would fire spurious disconnect/connect events.
+	 */
+	carlinkit_hotplug_cb saved_cb;
+	void *saved_user;
+
+	pthread_mutex_lock(&g_init_lock);
+	saved_cb = g_hotplug_callback;
+	saved_user = g_hotplug_user;
+	g_hotplug_callback = NULL;
+	pthread_mutex_unlock(&g_init_lock);
+
 	log_info("resetting USB device");
 	ret = libusb_reset_device(handle);
 	libusb_close(handle);
@@ -183,15 +208,33 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 		 */
 		log_info("device re-enumerated after reset");
 	} else if (ret < 0) {
+		/* Restore hotplug callback before returning */
+		pthread_mutex_lock(&g_init_lock);
+		g_hotplug_callback = saved_cb;
+		g_hotplug_user = saved_user;
+		pthread_mutex_unlock(&g_init_lock);
+
 		log_error("failed to reset device: %s", libusb_strerror(ret));
 		return CARLINKIT_ERR_USB;
 	}
 
-	/* Wait for device to re-enumerate on the bus */
+	/* Wait for device to re-enumerate, then re-find with retry */
 	usleep(USB_RESET_WAIT_US);
+	elapsed_ms += USB_RESET_WAIT_US / 1000;
 
-	/* Re-find device after reset */
 	dev = find_device();
+	while (!dev && elapsed_ms < timeout_ms) {
+		usleep(FIND_RETRY_INTERVAL_MS * 1000);
+		elapsed_ms += FIND_RETRY_INTERVAL_MS;
+		dev = find_device();
+	}
+
+	/* Restore hotplug callback */
+	pthread_mutex_lock(&g_init_lock);
+	g_hotplug_callback = saved_cb;
+	g_hotplug_user = saved_user;
+	pthread_mutex_unlock(&g_init_lock);
+
 	if (!dev) {
 		log_error("device not found after reset");
 		return CARLINKIT_ERR_NOT_FOUND;

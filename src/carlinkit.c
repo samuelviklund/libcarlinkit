@@ -588,7 +588,7 @@ int carlinkit_connect(struct carlinkit_ctx *ctx)
 	carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTING);
 
 	/* Open USB device */
-	ret = carlinkit_usb_open(&ctx->usb);
+	ret = carlinkit_usb_open(&ctx->usb, ctx->config.timeouts.connect_ms);
 	if (ret != CARLINKIT_OK) {
 		log_error("failed to open USB device");
 		carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
@@ -611,6 +611,10 @@ int carlinkit_disconnect(struct carlinkit_ctx *ctx)
 
 	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED)
 		return CARLINKIT_OK;
+
+	/* End phone session so dongle is ready for a new connection */
+	if (ctx->usb.handle)
+		carlinkit_disconnect_phone(ctx);
 
 	/* Stop reader thread if running */
 	carlinkit_stop(ctx);
@@ -728,11 +732,12 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 		return ret;
 	}
 
-	/* Send wifiConnect after 1 second delay (as per node-carplay) */
-	usleep(1000000); /* 1 second */
-	ret = carlinkit_send_command(ctx, CARLINKIT_CMD_WIFI_CONNECT);
-	if (ret != CARLINKIT_OK) {
-		log_warn("failed to send wifiConnect command");
+	/* Send wifiConnect after 1 second delay (wireless mode only) */
+	if (ctx->config.wireless) {
+		usleep(1000000); /* 1 second */
+		ret = carlinkit_send_command(ctx, CARLINKIT_CMD_WIFI_CONNECT);
+		if (ret != CARLINKIT_OK)
+			log_warn("failed to send wifiConnect command");
 	}
 
 	carlinkit_set_state(ctx, CARLINKIT_STATE_STREAMING);

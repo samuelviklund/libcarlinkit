@@ -451,15 +451,16 @@ int carlinkit_init_sequence(struct carlinkit_ctx *ctx)
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send box settings");
 
-	/* 9. Send wifiEnable command */
-	ret = send_command_value(ctx, CARLINKIT_CMD_WIFI_ENABLE);
-	if (ret != CARLINKIT_OK)
-		log_warn("failed to send wifiEnable command");
+	/* 9-10. Send WiFi commands (only in wireless mode) */
+	if (ctx->config.wireless) {
+		ret = send_command_value(ctx, CARLINKIT_CMD_WIFI_ENABLE);
+		if (ret != CARLINKIT_OK)
+			log_warn("failed to send wifiEnable command");
 
-	/* 10. Send wifi5g command (or wifi24g) */
-	ret = send_command_value(ctx, CARLINKIT_CMD_WIFI_5G);
-	if (ret != CARLINKIT_OK)
-		log_warn("failed to send wifi5g command");
+		ret = send_command_value(ctx, CARLINKIT_CMD_WIFI_5G);
+		if (ret != CARLINKIT_OK)
+			log_warn("failed to send wifi5g command");
+	}
 
 	/* 11. Send mic command (os mic, not box mic) */
 	ret = send_command_value(ctx, CARLINKIT_CMD_MIC);

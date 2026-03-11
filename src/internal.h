@@ -79,7 +79,7 @@ struct carlinkit_usb {
 	pthread_mutex_t write_lock;
 };
 
-int carlinkit_usb_open(struct carlinkit_usb *usb);
+int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms);
 void carlinkit_usb_close(struct carlinkit_usb *usb);
 int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 		       int timeout_ms);

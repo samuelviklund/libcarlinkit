@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 2
-#define CARLINKIT_VERSION_PATCH 2
+#define CARLINKIT_VERSION_PATCH 3
 
 /*
  * Error codes
@@ -232,6 +232,7 @@ struct carlinkit_config {
 	uint32_t screen_dpi;  /* Screen DPI (default: 200) */
 	bool night_mode;
 	bool left_hand_drive;
+	bool wireless; /* Enable wireless CarPlay/AA (default: false) */
 };
 
 /*

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.3
+
+### Bug Fixes
+
+- Fix hotplug callback firing spurious disconnect during USB reset
+- Fix media info parsing failing on JSON-format payloads from dongle
+- Send `DISCONNECT_PHONE` before closing USB to cleanly end phone sessions
+- Skip WiFi commands in wired-only mode (new `wireless` config flag, default: off)
+- Retry device discovery on connect instead of failing immediately
+
+### Improvements
+
+- Remove unused binary `carlinkit_media_payload` struct
+
 ## 0.2.2
 
 ### Bug Fixes

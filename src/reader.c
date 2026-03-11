@@ -3,6 +3,7 @@
  * libcarlinkit - Reader thread, heartbeat, and message processing
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <poll.h>
@@ -204,106 +205,178 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 /*
  * Process media info
  */
+/*
+ * Media sub-types (first uint32 of payload)
+ */
+#define MEDIA_SUBTYPE_DATA  1
+#define MEDIA_SUBTYPE_COVER 3
+
+/*
+ * Extract a JSON string value for the given key.
+ * Returns a strdup'd string or NULL if not found.
+ * Expects format: "key":"value"
+ */
+static char *json_get_string(const char *json, const char *key)
+{
+	char pattern[128];
+	const char *start, *end;
+	int len;
+
+	len = snprintf(pattern, sizeof(pattern), "\"%s\":\"", key);
+	if (len < 0 || (size_t)len >= sizeof(pattern))
+		return NULL;
+
+	start = strstr(json, pattern);
+	if (!start)
+		return NULL;
+
+	start += len;
+	end = strchr(start, '"');
+	if (!end)
+		return NULL;
+
+	if (end == start)
+		return NULL;
+
+	return strndup(start, end - start);
+}
+
+/*
+ * Extract a JSON integer value for the given key.
+ * Returns the value, or fallback if not found.
+ * Expects format: "key":123
+ */
+static long json_get_int(const char *json, const char *key, long fallback)
+{
+	char pattern[128];
+	const char *start;
+	char *endptr;
+	long value;
+	int len;
+
+	len = snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+	if (len < 0 || (size_t)len >= sizeof(pattern))
+		return fallback;
+
+	start = strstr(json, pattern);
+	if (!start)
+		return fallback;
+
+	start += len;
+
+	/* Skip whitespace */
+	while (*start == ' ')
+		start++;
+
+	/* Must be a digit or minus */
+	if (*start != '-' && (*start < '0' || *start > '9'))
+		return fallback;
+
+	value = strtol(start, &endptr, 10);
+	if (endptr == start)
+		return fallback;
+
+	return value;
+}
+
+/*
+ * Deliver media info to callback or sync queue
+ */
+static int deliver_media(struct carlinkit_ctx *ctx,
+			 struct carlinkit_media_info *info, char *title,
+			 char *artist, char *album)
+{
+	struct carlinkit_msg msg;
+	int ret;
+
+	log_debug("media: %s - %s (%u/%u ms)",
+		  info->artist ? info->artist : "?",
+		  info->title ? info->title : "?", info->position_ms,
+		  info->duration_ms);
+
+	if (ctx->async_mode && ctx->callbacks.on_media) {
+		ctx->callbacks.on_media(ctx, info, ctx->callbacks.user_data);
+		free(title);
+		free(artist);
+		free(album);
+	} else if (!ctx->async_mode) {
+		msg.type = CARLINKIT_MSG_MEDIA;
+		msg.media.duration_ms = info->duration_ms;
+		msg.media.position_ms = info->position_ms;
+		msg.media.is_playing = info->is_playing;
+		msg.media.title = title;
+		msg.media.artist = artist;
+		msg.media.album = album;
+
+		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
+		if (ret != CARLINKIT_OK) {
+			free(title);
+			free(artist);
+			free(album);
+			return ret;
+		}
+	} else {
+		free(title);
+		free(artist);
+		free(album);
+	}
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Parse JSON media info (sub-type 1)
+ */
+static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
+			      size_t len)
+{
+	struct carlinkit_media_info info;
+	char *title, *artist, *album;
+	const char *json;
+
+	/* JSON starts after the 4-byte sub-type, null-terminated */
+	json = (const char *)(data + 4);
+
+	memset(&info, 0, sizeof(info));
+
+	title = json_get_string(json, "MediaSongName");
+	artist = json_get_string(json, "MediaArtistName");
+	album = json_get_string(json, "MediaAlbumName");
+	info.duration_ms = json_get_int(json, "MediaSongDuration", 0);
+	info.position_ms = json_get_int(json, "MediaSongPlayTime", 0);
+	info.is_playing = json_get_int(json, "MediaPlayStatus", 0) != 0;
+
+	info.title = title;
+	info.artist = artist;
+	info.album = album;
+
+	return deliver_media(ctx, &info, title, artist, album);
+}
+
 static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 			 size_t len)
 {
-	struct carlinkit_media_payload *payload;
-	struct carlinkit_media_info info;
-	struct carlinkit_msg msg;
-	const char *ptr;
-	int ret;
+	uint32_t subtype;
 
-	if (len < sizeof(*payload)) {
+	if (len < 4) {
 		log_warn("media packet too short");
 		return CARLINKIT_ERR_PROTOCOL;
 	}
 
-	payload = (struct carlinkit_media_payload *)data;
+	memcpy(&subtype, data, sizeof(subtype));
+	subtype = le32toh(subtype);
 
-	memset(&info, 0, sizeof(info));
-	info.duration_ms = le32toh(payload->duration_ms);
-	info.position_ms = le32toh(payload->position_ms);
-	info.is_playing = le32toh(payload->is_playing) != 0;
-
-	/* Extract strings with bounds checking */
-	uint32_t title_len = le32toh(payload->title_len);
-	uint32_t artist_len = le32toh(payload->artist_len);
-	uint32_t album_len = le32toh(payload->album_len);
-	size_t strings_size = (size_t)title_len + artist_len + album_len;
-	size_t avail = len - sizeof(*payload);
-
-	if (strings_size > avail) {
-		log_warn("media string lengths exceed payload (%zu > %zu)",
-			 strings_size, avail);
-		return CARLINKIT_ERR_PROTOCOL;
+	switch (subtype) {
+	case MEDIA_SUBTYPE_DATA:
+		return process_media_json(ctx, data, len);
+	case MEDIA_SUBTYPE_COVER:
+		log_debug("media: album cover (%zu bytes)", len - 4);
+		/* TODO: expose album cover via callback */
+		return CARLINKIT_OK;
+	default:
+		log_debug("media: unknown sub-type %u", subtype);
+		return CARLINKIT_OK;
 	}
-
-	/* Extract strings as null-terminated copies since the protocol
-	 * payload does not guarantee null termination */
-	ptr = (const char *)(data + sizeof(*payload));
-
-	char *title_str = NULL, *artist_str = NULL, *album_str = NULL;
-
-	if (title_len > 0) {
-		title_str = strndup(ptr, title_len);
-		if (!title_str)
-			return CARLINKIT_ERR_NOMEM;
-		ptr += title_len;
-	}
-	if (artist_len > 0) {
-		artist_str = strndup(ptr, artist_len);
-		if (!artist_str) {
-			free(title_str);
-			return CARLINKIT_ERR_NOMEM;
-		}
-		ptr += artist_len;
-	}
-	if (album_len > 0) {
-		album_str = strndup(ptr, album_len);
-		if (!album_str) {
-			free(title_str);
-			free(artist_str);
-			return CARLINKIT_ERR_NOMEM;
-		}
-	}
-
-	info.title = title_str;
-	info.artist = artist_str;
-	info.album = album_str;
-
-	log_debug("media: %s - %s (%u/%u ms)", info.artist ? info.artist : "?",
-		  info.title ? info.title : "?", info.position_ms,
-		  info.duration_ms);
-
-	if (ctx->async_mode && ctx->callbacks.on_media) {
-		ctx->callbacks.on_media(ctx, &info, ctx->callbacks.user_data);
-		free(title_str);
-		free(artist_str);
-		free(album_str);
-	} else if (!ctx->async_mode) {
-		msg.type = CARLINKIT_MSG_MEDIA;
-		msg.media.duration_ms = info.duration_ms;
-		msg.media.position_ms = info.position_ms;
-		msg.media.is_playing = info.is_playing;
-		/* Transfer ownership of allocated strings to the message */
-		msg.media.title = title_str;
-		msg.media.artist = artist_str;
-		msg.media.album = album_str;
-
-		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
-		if (ret != CARLINKIT_OK) {
-			free(title_str);
-			free(artist_str);
-			free(album_str);
-			return ret;
-		}
-	} else {
-		free(title_str);
-		free(artist_str);
-		free(album_str);
-	}
-
-	return CARLINKIT_OK;
 }
 
 /*

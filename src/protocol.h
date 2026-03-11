@@ -243,16 +243,5 @@ struct carlinkit_multitouch_point {
 	uint32_t y;
 } __attribute__((packed));
 
-/*
- * Media information payload
- */
-struct carlinkit_media_payload {
-	uint32_t title_len;
-	uint32_t artist_len;
-	uint32_t album_len;
-	uint32_t duration_ms;
-	uint32_t position_ms;
-	uint32_t is_playing;
-} __attribute__((packed));
 
 #endif /* CARLINKIT_PROTOCOL_H */
