@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+### Bug Fixes
+
+- Handle device re-enumeration after USB reset (treat `LIBUSB_ERROR_NOT_FOUND` as success)
+
 ## 0.2.1
 
 ### Bug Fixes

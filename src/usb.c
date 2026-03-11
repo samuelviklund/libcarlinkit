@@ -175,7 +175,14 @@ int carlinkit_usb_open(struct carlinkit_usb *usb)
 	ret = libusb_reset_device(handle);
 	libusb_close(handle);
 
-	if (ret < 0) {
+	if (ret == LIBUSB_ERROR_NOT_FOUND) {
+		/*
+		 * Device re-enumerated with a new address after reset.
+		 * This is expected - the old handle is invalid but the
+		 * reset succeeded. We will re-find the device below.
+		 */
+		log_info("device re-enumerated after reset");
+	} else if (ret < 0) {
 		log_error("failed to reset device: %s", libusb_strerror(ret));
 		return CARLINKIT_ERR_USB;
 	}
