@@ -199,6 +199,7 @@ void carlinkit_config_init(struct carlinkit_config *config)
 	config->timeouts.usb_write_ms = CARLINKIT_DEFAULT_USB_WRITE_TIMEOUT;
 	config->timeouts.connect_ms = CARLINKIT_DEFAULT_CONNECT_TIMEOUT;
 	config->timeouts.heartbeat_ms = CARLINKIT_DEFAULT_HEARTBEAT_INTERVAL;
+	config->timeouts.phone_ready_ms = CARLINKIT_DEFAULT_PHONE_READY_MS;
 
 	config->box_name = NULL; /* Will use default "CarlinKit" */
 	config->screen_dpi = 200;
@@ -663,30 +664,12 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 }
 
 /*
- * Start async mode
+ * Start threads, run the init sequence, and enter streaming state.
+ * Returns CARLINKIT_OK on success.
  */
-int carlinkit_start(struct carlinkit_ctx *ctx,
-		    const struct carlinkit_callbacks *callbacks)
+static int start_streaming(struct carlinkit_ctx *ctx)
 {
 	int ret;
-
-	if (!ctx)
-		return CARLINKIT_ERR_INVALID_PARAM;
-
-	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED)
-		return CARLINKIT_ERR_NOT_CONNECTED;
-
-	if (atomic_load(&ctx->reader_running))
-		return CARLINKIT_ERR_BUSY;
-
-	/* Set up callbacks */
-	if (callbacks) {
-		ctx->callbacks = *callbacks;
-		ctx->async_mode = true;
-	} else {
-		memset(&ctx->callbacks, 0, sizeof(ctx->callbacks));
-		ctx->async_mode = false;
-	}
 
 	/* Create stop pipe */
 	if (pipe(ctx->stop_pipe) < 0) {
@@ -739,7 +722,6 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 	ret = carlinkit_init_sequence(ctx);
 	if (ret != CARLINKIT_OK) {
 		log_error("initialization sequence failed");
-		/* Stop threads */
 		carlinkit_stop(ctx);
 		return ret;
 	}
@@ -756,6 +738,122 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 	log_info("streaming started");
 
 	return CARLINKIT_OK;
+}
+
+/*
+ * Wait for a phone to connect within the given timeout.
+ * Returns true if a phone connected, false on timeout.
+ */
+static bool wait_for_phone(struct carlinkit_ctx *ctx, int timeout_ms)
+{
+	int elapsed_ms = 0;
+
+	while (elapsed_ms < timeout_ms) {
+		if (!atomic_load(&ctx->reader_running))
+			return false;
+
+		pthread_mutex_lock(&ctx->state_lock);
+		if (ctx->phone_type != CARLINKIT_PHONE_NONE) {
+			pthread_mutex_unlock(&ctx->state_lock);
+			return true;
+		}
+		pthread_mutex_unlock(&ctx->state_lock);
+
+		usleep(100000); /* 100 ms */
+		elapsed_ms += 100;
+	}
+
+	return false;
+}
+
+/*
+ * Start async mode
+ */
+int carlinkit_start(struct carlinkit_ctx *ctx,
+		    const struct carlinkit_callbacks *callbacks)
+{
+	int phone_ready_ms;
+	int attempt;
+	int ret;
+
+	if (!ctx)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED)
+		return CARLINKIT_ERR_NOT_CONNECTED;
+
+	if (atomic_load(&ctx->reader_running))
+		return CARLINKIT_ERR_BUSY;
+
+	/* Set up callbacks */
+	if (callbacks) {
+		ctx->callbacks = *callbacks;
+		ctx->async_mode = true;
+	} else {
+		memset(&ctx->callbacks, 0, sizeof(ctx->callbacks));
+		ctx->async_mode = false;
+	}
+
+	phone_ready_ms = ctx->config.timeouts.phone_ready_ms;
+
+	ret = start_streaming(ctx);
+	if (ret != CARLINKIT_OK)
+		return ret;
+
+	/*
+	 * The dongle's internal state after USB reset is
+	 * non-deterministic — sometimes it initializes correctly
+	 * and the phone connects within a few seconds, sometimes
+	 * it doesn't.  If a phone_ready timeout is set, wait for
+	 * the phone and retry the full connect cycle on failure.
+	 */
+	if (phone_ready_ms <= 0)
+		return CARLINKIT_OK;
+
+	for (attempt = 0; attempt < CARLINKIT_MAX_PHONE_RETRIES; attempt++) {
+		if (wait_for_phone(ctx, phone_ready_ms))
+			return CARLINKIT_OK;
+
+		log_warn("phone not connected after %d ms, retrying (%d/%d)",
+			 phone_ready_ms, attempt + 1,
+			 CARLINKIT_MAX_PHONE_RETRIES);
+
+		/* Full disconnect cycle — mirrors what an application
+		 * would do between connection attempts. */
+		carlinkit_disconnect(ctx);
+		usleep(1000000); /* 1 second settle time */
+
+		ret = carlinkit_usb_open(&ctx->usb,
+					 ctx->config.timeouts.connect_ms);
+		if (ret != CARLINKIT_OK) {
+			log_error("reconnect failed: %s",
+				  carlinkit_strerror(ret));
+			continue;
+		}
+
+		carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
+
+		/* Restore async mode — disconnect/stop clears it */
+		ctx->async_mode = (callbacks != NULL);
+		ctx->phone_type = CARLINKIT_PHONE_NONE;
+
+		ret = start_streaming(ctx);
+		if (ret != CARLINKIT_OK) {
+			log_error("restart failed: %s",
+				  carlinkit_strerror(ret));
+			carlinkit_usb_close(&ctx->usb);
+			carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
+			continue;
+		}
+	}
+
+	/* Final attempt — wait one more time */
+	if (wait_for_phone(ctx, phone_ready_ms))
+		return CARLINKIT_OK;
+
+	log_error("phone did not connect after %d attempts",
+		  CARLINKIT_MAX_PHONE_RETRIES + 1);
+	return CARLINKIT_OK; /* Still streaming, just no phone yet */
 }
 
 /*

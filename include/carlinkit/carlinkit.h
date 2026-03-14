@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 2
-#define CARLINKIT_VERSION_PATCH 3
+#define CARLINKIT_VERSION_MINOR 3
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -210,6 +210,7 @@ struct carlinkit_timeout_config {
 	int usb_write_ms; /* USB write timeout (default: 1000) */
 	int connect_ms;	  /* Connection timeout (default: 10000) */
 	int heartbeat_ms; /* Heartbeat interval (default: 2000, 0=disable) */
+	int phone_ready_ms; /* Phone connection timeout (default: 8000, 0=disable) */
 };
 
 /*

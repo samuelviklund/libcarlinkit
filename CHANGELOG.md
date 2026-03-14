@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+### New Features
+
+- Add `phone_ready_ms` timeout to retry USB resets when the dongle fails to initialize for phone connections (default: 8000 ms, 0 to disable)
+
+### Bug Fixes
+
+- Flush stale USB data on open to prevent "invalid magic" errors on quick restart
+- Resync reader on bad magic by scanning one byte at a time instead of discarding full headers
+
 ## 0.2.3
 
 ### Bug Fixes
@@ -9,8 +20,6 @@
 - Send `DISCONNECT_PHONE` before closing USB to cleanly end phone sessions
 - Skip WiFi commands in wired-only mode (new `wireless` config flag, default: off)
 - Retry device discovery on connect instead of failing immediately
-- Flush stale USB data on open to prevent "invalid magic" errors on quick restart
-- Resync reader on bad magic by scanning one byte at a time instead of discarding full headers
 
 ### Improvements
 
