@@ -135,7 +135,8 @@ static libusb_device *find_device(void)
 /*
  * Retry interval when waiting for device to appear (milliseconds)
  */
-#define FIND_RETRY_INTERVAL_MS 100
+#define FIND_RETRY_INTERVAL_MS	 100
+#define USB_POST_RESET_SETTLE_MS 500
 
 int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 {
@@ -202,12 +203,16 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 		return CARLINKIT_ERR_USB;
 	}
 
-	/* Poll for device to reappear after reset */
+	/* Poll for device to reappear, then let it stabilize */
 	dev = NULL;
 	while (!dev && elapsed_ms < timeout_ms) {
 		usleep(FIND_RETRY_INTERVAL_MS * 1000);
 		elapsed_ms += FIND_RETRY_INTERVAL_MS;
 		dev = find_device();
+	}
+	if (dev) {
+		usleep(USB_POST_RESET_SETTLE_MS * 1000);
+		elapsed_ms += USB_POST_RESET_SETTLE_MS;
 	}
 	if (!dev) {
 		atomic_store(&g_hotplug_suppress_until, (uint64_t)0);
