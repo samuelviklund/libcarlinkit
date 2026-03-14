@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+### Performance
+
+- Poll for device after USB reset instead of fixed 3-second sleep
+
 ## 0.3.1
 
 ### Bug Fixes

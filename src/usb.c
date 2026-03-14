@@ -91,14 +91,6 @@ static int find_endpoints(struct carlinkit_usb *usb, libusb_device *dev)
 }
 
 /*
- * USB reset wait time in microseconds (3 seconds)
- *
- * After a USB device reset, the device temporarily disappears from the bus
- * and re-enumerates. We must wait for this to complete before re-opening.
- */
-#define USB_RESET_WAIT_US (3 * 1000 * 1000)
-
-/*
  * Find the first Carlinkit device on the USB bus
  */
 static libusb_device *find_device(void)
@@ -143,7 +135,7 @@ static libusb_device *find_device(void)
 /*
  * Retry interval when waiting for device to appear (milliseconds)
  */
-#define FIND_RETRY_INTERVAL_MS 500
+#define FIND_RETRY_INTERVAL_MS 100
 
 int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 {
@@ -210,11 +202,8 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 		return CARLINKIT_ERR_USB;
 	}
 
-	/* Wait for device to re-enumerate, then re-find with retry */
-	usleep(USB_RESET_WAIT_US);
-	elapsed_ms += USB_RESET_WAIT_US / 1000;
-
-	dev = find_device();
+	/* Poll for device to reappear after reset */
+	dev = NULL;
 	while (!dev && elapsed_ms < timeout_ms) {
 		usleep(FIND_RETRY_INTERVAL_MS * 1000);
 		elapsed_ms += FIND_RETRY_INTERVAL_MS;
