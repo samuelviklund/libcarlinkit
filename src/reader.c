@@ -530,19 +530,87 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 }
 
 /*
+ * Buffered reader - reads USB data into a large buffer to avoid
+ * LIBUSB_ERROR_OVERFLOW when the device sends header+payload in
+ * a single USB transfer.
+ */
+struct read_buffer {
+	uint8_t *data;
+	size_t size;
+	size_t len; /* bytes in buffer */
+	size_t pos; /* current read position */
+};
+
+static void read_buf_compact(struct read_buffer *rb)
+{
+	if (rb->pos > 0) {
+		size_t remaining = rb->len - rb->pos;
+
+		if (remaining > 0)
+			memmove(rb->data, rb->data + rb->pos, remaining);
+		rb->len = remaining;
+		rb->pos = 0;
+	}
+}
+
+/*
+ * Fill the read buffer from USB until at least 'need' bytes are available.
+ * Returns 0 on success, negative error code on failure.
+ */
+static int read_buf_fill(struct read_buffer *rb, struct carlinkit_ctx *ctx,
+			 size_t need)
+{
+	int ret;
+
+	while (rb->len - rb->pos < need) {
+		read_buf_compact(rb);
+
+		ret = carlinkit_usb_read(&ctx->usb, rb->data + rb->len,
+					 rb->size - rb->len,
+					 ctx->config.timeouts.usb_read_ms);
+		if (ret < 0)
+			return ret;
+
+		rb->len += ret;
+	}
+
+	return 0;
+}
+
+/*
+ * Consume 'len' bytes from the read buffer into 'dest'.
+ */
+static void read_buf_consume(struct read_buffer *rb, void *dest, size_t len)
+{
+	memcpy(dest, rb->data + rb->pos, len);
+	rb->pos += len;
+}
+
+/*
  * Reader thread main function
  */
 void *carlinkit_reader_thread(void *arg)
 {
 	struct carlinkit_ctx *ctx = arg;
 	struct carlinkit_header hdr;
+	struct read_buffer rb;
 	uint8_t *payload = NULL;
 	size_t payload_size = 0;
+	uint32_t msg_len;
 	struct pollfd fds[1];
 	int consecutive_errors = 0;
 	int ret;
 
 	log_info("reader thread started");
+
+	rb.size = CARLINKIT_USB_BUFFER_SIZE;
+	rb.data = malloc(rb.size);
+	if (!rb.data) {
+		log_error("failed to allocate read buffer");
+		return NULL;
+	}
+	rb.len = 0;
+	rb.pos = 0;
 
 	/* Set up poll for stop pipe */
 	fds[0].fd = ctx->stop_pipe[0];
@@ -556,9 +624,8 @@ void *carlinkit_reader_thread(void *arg)
 			break;
 		}
 
-		/* Read message header */
-		ret = carlinkit_recv_header(ctx, &hdr,
-					    ctx->config.timeouts.usb_read_ms);
+		/* Fill buffer with at least a header's worth of data */
+		ret = read_buf_fill(&rb, ctx, sizeof(hdr));
 		if (ret == CARLINKIT_ERR_TIMEOUT) {
 			consecutive_errors = 0;
 			continue;
@@ -569,7 +636,7 @@ void *carlinkit_reader_thread(void *arg)
 				ctx, CARLINKIT_DISCONNECT_UNPLUGGED);
 			break;
 		}
-		if (ret != CARLINKIT_OK) {
+		if (ret != 0) {
 			log_error("failed to read header: %s",
 				  carlinkit_strerror(ret));
 			carlinkit_stats_usb_read_error(&ctx->stats);
@@ -584,13 +651,44 @@ void *carlinkit_reader_thread(void *arg)
 			continue;
 		}
 
+		/* Parse header from buffer */
+		read_buf_consume(&rb, &hdr, sizeof(hdr));
+
+		/* Validate magic - on mismatch, scan forward one byte at a
+		 * time to resync rather than discarding a full header of
+		 * data which would never realign if we're mid-stream. */
+		if (carlinkit_get_magic(&hdr) != CARLINKIT_MAGIC &&
+		    carlinkit_get_magic(&hdr) != CARLINKIT_MAGIC_ENCRYPTED) {
+			log_error("invalid magic: 0x%08x",
+				  carlinkit_get_magic(&hdr));
+			carlinkit_stats_protocol_error(&ctx->stats);
+			consecutive_errors++;
+			if (consecutive_errors >= 10) {
+				log_error("too many consecutive errors");
+				carlinkit_handle_disconnect(
+					ctx, CARLINKIT_DISCONNECT_USB_ERROR);
+				break;
+			}
+
+			/* Put back all but the first byte so the next
+			 * iteration re-reads starting one byte later */
+			rb.pos -= sizeof(hdr) - 1;
+			continue;
+		}
+
+		log_trace("recv header: type=0x%02X len=%u",
+			  carlinkit_get_type(&hdr), carlinkit_get_length(&hdr));
+
 		consecutive_errors = 0;
+		msg_len = carlinkit_get_length(&hdr);
 
 		/* Read payload if present */
-		if (carlinkit_get_length(&hdr) > 0) {
-			if (carlinkit_get_length(&hdr) > payload_size) {
+		if (msg_len > 0) {
+			size_t buffered, remaining, offset;
+
+			if (msg_len > payload_size) {
 				free(payload);
-				payload_size = carlinkit_get_length(&hdr);
+				payload_size = msg_len;
 				payload = malloc(payload_size);
 				if (!payload) {
 					log_error("failed to allocate payload");
@@ -598,16 +696,50 @@ void *carlinkit_reader_thread(void *arg)
 				}
 			}
 
-			ret = carlinkit_recv_payload(
-				ctx, payload, carlinkit_get_length(&hdr),
-				ctx->config.timeouts.usb_read_ms);
+			/*
+			 * Drain any data already in the read buffer,
+			 * then read the rest directly from USB into
+			 * the payload buffer (avoids overflow for
+			 * large messages like video frames).
+			 */
+			buffered = rb.len - rb.pos;
+			if (buffered > 0) {
+				size_t n = MIN(buffered, msg_len);
+
+				read_buf_consume(&rb, payload, n);
+				offset = n;
+			} else {
+				offset = 0;
+			}
+
+			remaining = msg_len - offset;
+			ret = 0;
+			while (remaining > 0) {
+				/*
+				 * Read via the intermediate buffer to
+				 * avoid USB overflow - the device may
+				 * send more than 'remaining' bytes in
+				 * a single transfer.
+				 */
+				size_t n;
+
+				ret = read_buf_fill(&rb, ctx,
+						    MIN(remaining, rb.size));
+				if (ret < 0)
+					break;
+				n = MIN(rb.len - rb.pos, remaining);
+				read_buf_consume(&rb, payload + offset, n);
+				offset += n;
+				remaining -= n;
+			}
+
 			if (ret == CARLINKIT_ERR_USB_DISCONNECTED) {
 				log_error("USB disconnected during payload");
 				carlinkit_handle_disconnect(
 					ctx, CARLINKIT_DISCONNECT_UNPLUGGED);
 				break;
 			}
-			if (ret != CARLINKIT_OK) {
+			if (ret < 0) {
 				log_error("failed to read payload: %s",
 					  carlinkit_strerror(ret));
 				carlinkit_stats_usb_read_error(&ctx->stats);
@@ -621,11 +753,11 @@ void *carlinkit_reader_thread(void *arg)
 			log_error("failed to process message: %s",
 				  carlinkit_strerror(ret));
 			carlinkit_stats_protocol_error(&ctx->stats);
-			/* Continue processing */
 		}
 	}
 
 	free(payload);
+	free(rb.data);
 
 	log_info("reader thread stopped");
 
@@ -663,11 +795,14 @@ void *carlinkit_heartbeat_thread(void *arg)
 			elapsed_ms = 0;
 
 			ret = carlinkit_send_heartbeat(ctx);
+			if (ret == CARLINKIT_ERR_USB_DISCONNECTED) {
+				log_warn("heartbeat: device disconnected");
+				break;
+			}
 			if (ret != CARLINKIT_OK) {
 				log_warn("heartbeat failed: %s",
 					 carlinkit_strerror(ret));
 				carlinkit_stats_usb_write_error(&ctx->stats);
-				/* Continue trying */
 			} else {
 				log_trace("heartbeat sent");
 			}

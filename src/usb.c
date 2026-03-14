@@ -183,18 +183,15 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 	}
 
 	/*
-	 * Suppress hotplug callback during reset — the device will
-	 * momentarily disappear from the bus and re-enumerate, which
-	 * would fire spurious disconnect/connect events.
+	 * Suppress hotplug events during and after reset — the device
+	 * will momentarily disappear from the bus and re-enumerate,
+	 * which fires spurious disconnect/connect events. These events
+	 * are queued by libusb and may be delivered much later (e.g.,
+	 * when the reader thread starts), so we use a time-based
+	 * cooldown rather than save/restore.
 	 */
-	carlinkit_hotplug_cb saved_cb;
-	void *saved_user;
-
-	pthread_mutex_lock(&g_init_lock);
-	saved_cb = g_hotplug_callback;
-	saved_user = g_hotplug_user;
-	g_hotplug_callback = NULL;
-	pthread_mutex_unlock(&g_init_lock);
+	atomic_store(&g_hotplug_suppress_until,
+		     carlinkit_get_time_ms() + timeout_ms);
 
 	log_info("resetting USB device");
 	ret = libusb_reset_device(handle);
@@ -208,12 +205,7 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 		 */
 		log_info("device re-enumerated after reset");
 	} else if (ret < 0) {
-		/* Restore hotplug callback before returning */
-		pthread_mutex_lock(&g_init_lock);
-		g_hotplug_callback = saved_cb;
-		g_hotplug_user = saved_user;
-		pthread_mutex_unlock(&g_init_lock);
-
+		atomic_store(&g_hotplug_suppress_until, (uint64_t)0);
 		log_error("failed to reset device: %s", libusb_strerror(ret));
 		return CARLINKIT_ERR_USB;
 	}
@@ -228,14 +220,8 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 		elapsed_ms += FIND_RETRY_INTERVAL_MS;
 		dev = find_device();
 	}
-
-	/* Restore hotplug callback */
-	pthread_mutex_lock(&g_init_lock);
-	g_hotplug_callback = saved_cb;
-	g_hotplug_user = saved_user;
-	pthread_mutex_unlock(&g_init_lock);
-
 	if (!dev) {
+		atomic_store(&g_hotplug_suppress_until, (uint64_t)0);
 		log_error("device not found after reset");
 		return CARLINKIT_ERR_NOT_FOUND;
 	}
@@ -285,6 +271,25 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 	if (ret < 0)
 		log_warn("failed to clear halt on ep_out: %s",
 			 libusb_strerror(ret));
+
+	/* Drain stale data from the IN endpoint left over from a
+	 * previous session.  Without this, a quick restart causes the
+	 * reader thread to read leftover frames and hit "invalid magic"
+	 * errors before the init sequence has even run. */
+	{
+		uint8_t flush_buf[CARLINKIT_USB_BUFFER_SIZE];
+		int transferred;
+		int flush_total = 0;
+
+		while (libusb_bulk_transfer(usb->handle, usb->ep_in, flush_buf,
+					    sizeof(flush_buf), &transferred,
+					    50) == 0 &&
+		       transferred > 0) {
+			flush_total += transferred;
+		}
+		if (flush_total > 0)
+			log_info("flushed %d bytes of stale data", flush_total);
+	}
 
 	log_info("USB device opened");
 

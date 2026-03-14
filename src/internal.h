@@ -244,6 +244,7 @@ extern carlinkit_hotplug_cb g_hotplug_callback;
 extern void *g_hotplug_user;
 extern pthread_mutex_t g_init_lock;
 extern int g_init_count;
+extern _Atomic uint64_t g_hotplug_suppress_until;
 
 /*
  * Utility macros

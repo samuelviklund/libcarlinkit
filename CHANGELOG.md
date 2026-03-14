@@ -9,6 +9,8 @@
 - Send `DISCONNECT_PHONE` before closing USB to cleanly end phone sessions
 - Skip WiFi commands in wired-only mode (new `wireless` config flag, default: off)
 - Retry device discovery on connect instead of failing immediately
+- Flush stale USB data on open to prevent "invalid magic" errors on quick restart
+- Resync reader on bad magic by scanning one byte at a time instead of discarding full headers
 
 ### Improvements
 

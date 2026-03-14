@@ -23,6 +23,9 @@ void *g_hotplug_user;
 pthread_mutex_t g_init_lock = PTHREAD_MUTEX_INITIALIZER;
 int g_init_count;
 
+/* Hotplug suppression - ignore events until this time (ms) */
+_Atomic uint64_t g_hotplug_suppress_until;
+
 /* Logging state */
 _Atomic enum carlinkit_log_level g_log_level = CARLINKIT_LOG_INFO;
 carlinkit_log_cb g_log_callback;
@@ -248,12 +251,21 @@ static int hotplug_callback(libusb_context *ctx, libusb_device *dev,
 			    libusb_hotplug_event event, void *user_data)
 {
 	bool connected;
+	uint64_t suppress_until;
 
 	(void)ctx;
 	(void)dev;
 	(void)user_data;
 
 	connected = (event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED);
+
+	/* Ignore events caused by internal USB reset */
+	suppress_until = atomic_load(&g_hotplug_suppress_until);
+	if (suppress_until > 0 && carlinkit_get_time_ms() < suppress_until) {
+		log_debug("hotplug event suppressed: %s",
+			  connected ? "connected" : "disconnected");
+		return 0;
+	}
 
 	log_info("hotplug event: %s", connected ? "connected" : "disconnected");
 
