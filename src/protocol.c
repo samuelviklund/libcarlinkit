@@ -76,6 +76,10 @@ int carlinkit_send_header(struct carlinkit_ctx *ctx, uint32_t type,
 
 /*
  * Send complete message
+ *
+ * For small messages, uses the shared pre-allocated send_buf under the write
+ * lock.  For large messages (> send_buf_size), allocates a private buffer and
+ * prepares it without the lock, only locking for the USB write itself.
  */
 int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 			   const uint8_t *data, size_t len)
@@ -83,40 +87,48 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 	struct carlinkit_header *hdr;
 	size_t total = sizeof(*hdr) + len;
 	uint8_t *buf;
-	bool allocated = false;
 	int ret;
 
-	/* Use pre-allocated send buffer when possible */
 	if (total <= ctx->send_buf_size) {
+		/* Lock protects shared send_buf during both prep and write */
+		pthread_mutex_lock(&ctx->usb.write_lock);
+
 		buf = ctx->send_buf;
+		hdr = (struct carlinkit_header *)buf;
+		carlinkit_set_magic(hdr, CARLINKIT_MAGIC);
+		carlinkit_set_length(hdr, len);
+		carlinkit_set_type(hdr, type);
+
+		if (len > 0 && data)
+			memcpy(buf + sizeof(*hdr), data, len);
+
+		ret = carlinkit_usb_write_locked(
+			&ctx->usb, buf, total,
+			ctx->config.timeouts.usb_write_ms);
+
+		pthread_mutex_unlock(&ctx->usb.write_lock);
 	} else {
+		/* Private buffer - prepare without holding the lock */
 		buf = malloc(total);
 		if (!buf)
 			return CARLINKIT_ERR_NOMEM;
-		allocated = true;
-	}
 
-	hdr = (struct carlinkit_header *)buf;
-	carlinkit_set_magic(hdr, CARLINKIT_MAGIC);
-	carlinkit_set_length(hdr, len);
-	carlinkit_set_type(hdr, type);
+		hdr = (struct carlinkit_header *)buf;
+		carlinkit_set_magic(hdr, CARLINKIT_MAGIC);
+		carlinkit_set_length(hdr, len);
+		carlinkit_set_type(hdr, type);
 
-	if (len > 0 && data)
-		memcpy(buf + sizeof(*hdr), data, len);
+		if (len > 0 && data)
+			memcpy(buf + sizeof(*hdr), data, len);
 
-	/*
-	 * Lock around both buffer prep and USB write to prevent concurrent
-	 * callers from corrupting the shared send_buf.
-	 */
-	pthread_mutex_lock(&ctx->usb.write_lock);
+		pthread_mutex_lock(&ctx->usb.write_lock);
+		ret = carlinkit_usb_write_locked(
+			&ctx->usb, buf, total,
+			ctx->config.timeouts.usb_write_ms);
+		pthread_mutex_unlock(&ctx->usb.write_lock);
 
-	ret = carlinkit_usb_write_locked(&ctx->usb, buf, total,
-					 ctx->config.timeouts.usb_write_ms);
-
-	pthread_mutex_unlock(&ctx->usb.write_lock);
-
-	if (allocated)
 		free(buf);
+	}
 
 	if (ret < 0) {
 		carlinkit_stats_usb_write_error(&ctx->stats);
@@ -147,8 +159,7 @@ int carlinkit_recv_header(struct carlinkit_ctx *ctx,
 	}
 
 	/* Validate magic */
-	if (carlinkit_get_magic(hdr) != CARLINKIT_MAGIC &&
-	    carlinkit_get_magic(hdr) != CARLINKIT_MAGIC_ENCRYPTED) {
+	if (!carlinkit_magic_valid(hdr)) {
 		log_error("invalid magic: 0x%08x", carlinkit_get_magic(hdr));
 		carlinkit_stats_protocol_error(&ctx->stats);
 		return CARLINKIT_ERR_PROTOCOL;

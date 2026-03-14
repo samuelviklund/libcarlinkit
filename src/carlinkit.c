@@ -89,10 +89,17 @@ void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 	vsnprintf(message, sizeof(message), fmt, ap);
 	va_end(ap);
 
-	pthread_mutex_lock(&g_log_lock);
+	carlinkit_log_cb cb;
+	void *cb_user;
 
-	if (g_log_callback) {
-		g_log_callback(level, func, message, g_log_user);
+	/* Snapshot callback under lock to avoid use-after-free */
+	pthread_mutex_lock(&g_log_lock);
+	cb = g_log_callback;
+	cb_user = g_log_user;
+	pthread_mutex_unlock(&g_log_lock);
+
+	if (cb) {
+		cb(level, func, message, cb_user);
 	} else {
 		static const char *level_strings[] = {
 			"NONE", "ERROR", "WARN", "INFO", "DEBUG", "TRACE"
@@ -101,19 +108,13 @@ void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 				    level_strings[level] :
 				    "?";
 
-		/* Unlock before expensive formatting and I/O */
-		pthread_mutex_unlock(&g_log_lock);
-
 		clock_gettime(CLOCK_REALTIME, &ts);
 		localtime_r(&ts.tv_sec, &tm);
 
 		fprintf(stderr, "[%02d:%02d:%02d.%03ld] %5s %s: %s\n",
 			tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000,
 			level_str, func, message);
-		return;
 	}
-
-	pthread_mutex_unlock(&g_log_lock);
 }
 
 /*
@@ -835,7 +836,9 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 
 		/* Restore async mode — disconnect/stop clears it */
 		ctx->async_mode = (callbacks != NULL);
+		pthread_mutex_lock(&ctx->state_lock);
 		ctx->phone_type = CARLINKIT_PHONE_NONE;
+		pthread_mutex_unlock(&ctx->state_lock);
 
 		ret = start_streaming(ctx);
 		if (ret != CARLINKIT_OK) {

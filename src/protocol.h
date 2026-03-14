@@ -8,6 +8,7 @@
 #ifndef CARLINKIT_PROTOCOL_H
 #define CARLINKIT_PROTOCOL_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <endian.h>
 
@@ -45,6 +46,13 @@ struct carlinkit_header {
 static inline uint32_t carlinkit_get_magic(const struct carlinkit_header *hdr)
 {
 	return le32toh(hdr->magic);
+}
+
+static inline bool carlinkit_magic_valid(const struct carlinkit_header *hdr)
+{
+	uint32_t m = carlinkit_get_magic(hdr);
+
+	return m == CARLINKIT_MAGIC || m == CARLINKIT_MAGIC_ENCRYPTED;
 }
 
 static inline uint32_t carlinkit_get_length(const struct carlinkit_header *hdr)
@@ -242,6 +250,5 @@ struct carlinkit_multitouch_point {
 	uint32_t x;
 	uint32_t y;
 } __attribute__((packed));
-
 
 #endif /* CARLINKIT_PROTOCOL_H */

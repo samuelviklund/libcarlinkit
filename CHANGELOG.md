@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.1
+
+### Bug Fixes
+
+- Fix race condition in `carlinkit_log_internal` where log callback could be freed between check and call
+- Fix data race on `phone_type` update in `carlinkit_start` retry path
+- Fix race condition in `carlinkit_send_message` where shared `send_buf` was written without holding the write lock
+- Reject oversized payloads in reader thread to prevent OOM from malformed headers (cap at 16 MiB)
+- Validate null termination of media JSON before parsing to prevent buffer overread
+
+### Performance
+
+- Reduce lock contention in `carlinkit_send_message` for large buffers by preparing them outside the lock
+
+### Improvements
+
+- Remove dead code: `nal.c` and `ring.c`
+- Extract duplicated magic validation into `carlinkit_magic_valid()` helper
+
 ## 0.3.0
 
 ### New Features

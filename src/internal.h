@@ -42,6 +42,11 @@
 #define CARLINKIT_FPS_WINDOW_MS 1000
 
 /*
+ * Maximum payload size (16 MiB) - reject messages claiming more than this
+ */
+#define CARLINKIT_MAX_PAYLOAD_SIZE (16 * 1024 * 1024)
+
+/*
  * Logging macros
  */
 #define log_error(fmt, ...)                                        \

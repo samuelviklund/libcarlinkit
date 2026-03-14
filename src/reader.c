@@ -334,7 +334,11 @@ static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
 	char *title, *artist, *album;
 	const char *json;
 
-	/* JSON starts after the 4-byte sub-type, null-terminated */
+	/* JSON starts after the 4-byte sub-type, must be null-terminated */
+	if (len <= 4 || data[len - 1] != '\0') {
+		log_warn("media JSON not null-terminated");
+		return CARLINKIT_OK;
+	}
 	json = (const char *)(data + 4);
 
 	memset(&info, 0, sizeof(info));
@@ -586,6 +590,11 @@ static void read_buf_consume(struct read_buffer *rb, void *dest, size_t len)
 	rb->pos += len;
 }
 
+static void read_buf_skip(struct read_buffer *rb, size_t len)
+{
+	rb->pos += len;
+}
+
 /*
  * Reader thread main function
  */
@@ -657,8 +666,7 @@ void *carlinkit_reader_thread(void *arg)
 		/* Validate magic - on mismatch, scan forward one byte at a
 		 * time to resync rather than discarding a full header of
 		 * data which would never realign if we're mid-stream. */
-		if (carlinkit_get_magic(&hdr) != CARLINKIT_MAGIC &&
-		    carlinkit_get_magic(&hdr) != CARLINKIT_MAGIC_ENCRYPTED) {
+		if (!carlinkit_magic_valid(&hdr)) {
 			log_error("invalid magic: 0x%08x",
 				  carlinkit_get_magic(&hdr));
 			carlinkit_stats_protocol_error(&ctx->stats);
@@ -685,6 +693,32 @@ void *carlinkit_reader_thread(void *arg)
 		/* Read payload if present */
 		if (msg_len > 0) {
 			size_t buffered, remaining, offset;
+
+			if (msg_len > CARLINKIT_MAX_PAYLOAD_SIZE) {
+				log_error("payload too large: %u bytes",
+					  msg_len);
+				carlinkit_stats_protocol_error(&ctx->stats);
+
+				/* Drain the oversized payload */
+				buffered = rb.len - rb.pos;
+				if (buffered > 0)
+					read_buf_skip(&rb,
+						      MIN(buffered, msg_len));
+				remaining = msg_len - MIN(buffered, msg_len);
+				while (remaining > 0) {
+					size_t n;
+
+					ret = read_buf_fill(
+						&rb, ctx,
+						MIN(remaining, rb.size));
+					if (ret < 0)
+						break;
+					n = MIN(rb.len - rb.pos, remaining);
+					read_buf_skip(&rb, n);
+					remaining -= n;
+				}
+				continue;
+			}
 
 			if (msg_len > payload_size) {
 				free(payload);
