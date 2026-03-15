@@ -8,6 +8,11 @@
 - Fix data races in all callback dispatch sites by snapshotting callback/user_data under `state_lock`
 - Fix `json_get_string` incorrectly handling escaped backslashes before quotes (count consecutive backslashes)
 - Deep-copy `oem_icon.data` and `oem_icon.label` in `carlinkit_ctx_new` to prevent use-after-free
+- Byte-swap float volume field in `carlinkit_send_audio` for big-endian correctness
+
+### Performance
+
+- Refactor `update_dongle_info` to separate caching from delivery, reducing redundant strdup/free overhead
 
 ## 0.5.0
 

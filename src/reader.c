@@ -630,14 +630,12 @@ static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
 }
 
 /*
- * Update a cached dongle info string and notify the application
+ * Cache a dongle info string (no delivery)
  */
-static void update_dongle_info(struct carlinkit_ctx *ctx, char **field,
-			       const uint8_t *data, uint32_t len,
-			       const char *label)
+static void cache_dongle_info(struct carlinkit_ctx *ctx, char **field,
+			      const uint8_t *data, uint32_t len,
+			      const char *label)
 {
-	struct carlinkit_dongle_info info;
-	struct carlinkit_msg msg = { 0 };
 	char *value;
 
 	if (len == 0)
@@ -647,15 +645,34 @@ static void update_dongle_info(struct carlinkit_ctx *ctx, char **field,
 	if (!value)
 		return;
 
-	/* Cache the value */
 	pthread_mutex_lock(&ctx->state_lock);
 	free(*field);
 	*field = value;
 	pthread_mutex_unlock(&ctx->state_lock);
 
 	log_info("dongle %s: %s", label, value);
+}
 
-	/* Snapshot cached strings and callback under lock for safe delivery */
+/*
+ * Helper to free a dongle_info snapshot
+ */
+static void free_dongle_info_snapshot(struct carlinkit_dongle_info *info)
+{
+	free((void *)info->firmware_version);
+	free((void *)info->manufacturer);
+	free((void *)info->bt_address);
+	free((void *)info->bt_name);
+	free((void *)info->wifi_name);
+}
+
+/*
+ * Deliver dongle info snapshot to the application.
+ * Called once after all info fields for a given wire message have been cached.
+ */
+static void deliver_dongle_info(struct carlinkit_ctx *ctx)
+{
+	struct carlinkit_dongle_info info;
+	struct carlinkit_msg msg = { 0 };
 	carlinkit_dongle_info_cb info_cb;
 	void *info_cb_user;
 	bool info_async;
@@ -679,30 +696,17 @@ static void update_dongle_info(struct carlinkit_ctx *ctx, char **field,
 
 	if (info_cb) {
 		info_cb(ctx, &info, info_cb_user);
-		free((void *)info.firmware_version);
-		free((void *)info.manufacturer);
-		free((void *)info.bt_address);
-		free((void *)info.bt_name);
-		free((void *)info.wifi_name);
+		free_dongle_info_snapshot(&info);
 	} else if (!info_async) {
 		int ret;
 
 		msg.type = CARLINKIT_MSG_DONGLE_INFO;
 		msg.dongle_info = info;
 		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
-		if (ret != CARLINKIT_OK) {
-			free((void *)info.firmware_version);
-			free((void *)info.manufacturer);
-			free((void *)info.bt_address);
-			free((void *)info.bt_name);
-			free((void *)info.wifi_name);
-		}
+		if (ret != CARLINKIT_OK)
+			free_dongle_info_snapshot(&info);
 	} else {
-		free((void *)info.firmware_version);
-		free((void *)info.manufacturer);
-		free((void *)info.bt_address);
-		free((void *)info.bt_name);
-		free((void *)info.wifi_name);
+		free_dongle_info_snapshot(&info);
 	}
 }
 
@@ -766,28 +770,33 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		return process_command(ctx, payload, len);
 
 	case CARLINKIT_WIRE_BT_ADDR:
-		update_dongle_info(ctx, &ctx->dongle_bt_address, payload, len,
-				   "BT address");
+		cache_dongle_info(ctx, &ctx->dongle_bt_address, payload, len,
+				  "BT address");
+		deliver_dongle_info(ctx);
 		break;
 
 	case CARLINKIT_WIRE_BT_DEVICE_NAME:
-		update_dongle_info(ctx, &ctx->dongle_bt_name, payload, len,
-				   "BT name");
+		cache_dongle_info(ctx, &ctx->dongle_bt_name, payload, len,
+				  "BT name");
+		deliver_dongle_info(ctx);
 		break;
 
 	case CARLINKIT_WIRE_WIFI_DEVICE_NAME:
-		update_dongle_info(ctx, &ctx->dongle_wifi_name, payload, len,
-				   "WiFi name");
+		cache_dongle_info(ctx, &ctx->dongle_wifi_name, payload, len,
+				  "WiFi name");
+		deliver_dongle_info(ctx);
 		break;
 
 	case CARLINKIT_WIRE_MANUFACTURER_INFO:
-		update_dongle_info(ctx, &ctx->dongle_manufacturer, payload, len,
-				   "manufacturer");
+		cache_dongle_info(ctx, &ctx->dongle_manufacturer, payload, len,
+				  "manufacturer");
+		deliver_dongle_info(ctx);
 		break;
 
 	case CARLINKIT_WIRE_SOFTWARE_VERSION:
-		update_dongle_info(ctx, &ctx->dongle_firmware_version, payload,
-				   len, "firmware");
+		cache_dongle_info(ctx, &ctx->dongle_firmware_version, payload,
+				  len, "firmware");
+		deliver_dongle_info(ctx);
 		break;
 
 	case CARLINKIT_WIRE_BOX_SETTINGS:
