@@ -10,6 +10,10 @@
 - Deep-copy `oem_icon.data` and `oem_icon.label` in `carlinkit_ctx_new` to prevent use-after-free
 - Byte-swap float volume field in `carlinkit_send_audio` for big-endian correctness
 
+### Improvements
+
+- Use `CARLINKIT_LOG_LEVEL` compile-time define as initial log level (makes `-DCARLINKIT_DEBUG=ON` work)
+
 ### Performance
 
 - Refactor `update_dongle_info` to separate caching from delivery, reducing redundant strdup/free overhead

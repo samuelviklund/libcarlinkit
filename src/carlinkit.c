@@ -27,7 +27,7 @@ int g_init_count;
 _Atomic uint64_t g_hotplug_suppress_until;
 
 /* Logging state */
-_Atomic enum carlinkit_log_level g_log_level = CARLINKIT_LOG_INFO;
+_Atomic enum carlinkit_log_level g_log_level = CARLINKIT_LOG_LEVEL;
 carlinkit_log_cb g_log_callback;
 void *g_log_user;
 pthread_mutex_t g_log_lock = PTHREAD_MUTEX_INITIALIZER;
