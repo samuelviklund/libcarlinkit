@@ -154,9 +154,12 @@ const char *carlinkit_strerror(int error)
 	if (error >= 0)
 		return "Success";
 
-	/* Check for system errno */
-	if (error > -1000)
-		return strerror(-error);
+	/* Check for system errno (thread-safe) */
+	if (error > -1000) {
+		static _Thread_local char errbuf[128];
+
+		return strerror_r(-error, errbuf, sizeof(errbuf));
+	}
 
 	/* Check library errors */
 	for (i = 0; i < ARRAY_SIZE(error_table); i++) {

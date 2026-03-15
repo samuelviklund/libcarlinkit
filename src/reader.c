@@ -847,6 +847,12 @@ static int read_buf_fill(struct read_buffer *rb, struct carlinkit_ctx *ctx,
 	while (rb->len - rb->pos < need) {
 		read_buf_compact(rb);
 
+		if (rb->size - rb->len == 0) {
+			log_error("read buffer full (%zu bytes), need %zu",
+				  rb->size, need);
+			return CARLINKIT_ERR_NOMEM;
+		}
+
 		ret = carlinkit_usb_read(&ctx->usb, rb->data + rb->len,
 					 rb->size - rb->len,
 					 ctx->config.timeouts.usb_read_ms);

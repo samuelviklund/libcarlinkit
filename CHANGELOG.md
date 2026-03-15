@@ -9,6 +9,8 @@
 - Fix `json_get_string` incorrectly handling escaped backslashes before quotes (count consecutive backslashes)
 - Deep-copy `oem_icon.data` and `oem_icon.label` in `carlinkit_ctx_new` to prevent use-after-free
 - Byte-swap float volume field in `carlinkit_send_audio` for big-endian correctness
+- Fix `read_buf_fill` infinite loop when read buffer is full and `need` exceeds capacity
+- Use thread-safe `strerror_r` in `carlinkit_strerror` instead of `strerror`
 
 ### Improvements
 
