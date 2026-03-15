@@ -7,10 +7,14 @@ A C library for communicating with Carlinkit USB dongles (CPC200-CCPA, CPC200-Au
 - USB communication with Carlinkit dongles via libusb-1.0
 - H.264 video stream reception with proper NAL unit parsing
 - PCM audio stream reception with channel separation (Media, Navigation, Siri, Phone)
+- Audio stream commands (start/stop events for media, nav, Siri, phone, alerts)
+- Audio volume level from dongle
 - Touch and multi-touch input (up to 10 points)
 - Hardware key events
 - Media information (now-playing)
+- Dongle information (firmware version, manufacturer, BT/WiFi names)
 - Hotplug detection
+- Automatic retry on failed dongle initialization
 - Both synchronous and asynchronous APIs
 - Thread-safe send functions
 - Heartbeat keep-alive
@@ -148,6 +152,7 @@ config.timeouts.usb_read_ms = 100;    /* default: 100 */
 config.timeouts.usb_write_ms = 1000;  /* default: 1000 */
 config.timeouts.connect_ms = 10000;   /* default: 10000 */
 config.timeouts.heartbeat_ms = 2000;  /* default: 2000, 0 to disable */
+config.timeouts.phone_ready_ms = 8000; /* default: 8000, 0 to disable */
 
 /* Validate configuration */
 int ret = carlinkit_config_validate(&config);
@@ -192,6 +197,54 @@ carlinkit_send_key(ctx, CARLINKIT_KEY_HOME, CARLINKIT_KEY_RELEASE);
 
 /* Request Siri */
 carlinkit_request_siri(ctx);
+```
+
+### Audio Stream Commands
+
+```c
+void on_audio_command(struct carlinkit_ctx *ctx,
+		      enum carlinkit_audio_command command,
+		      enum carlinkit_audio_channel channel, void *user)
+{
+	switch (command) {
+	case CARLINKIT_AUDIO_NAVI_START:
+		/* Duck media volume for navigation prompt */
+		break;
+	case CARLINKIT_AUDIO_NAVI_STOP:
+		/* Restore media volume */
+		break;
+	case CARLINKIT_AUDIO_PHONECALL_START:
+		/* Mute media for phone call */
+		break;
+	case CARLINKIT_AUDIO_PHONECALL_STOP:
+		/* Unmute media */
+		break;
+	default:
+		break;
+	}
+}
+
+callbacks.on_audio_command = on_audio_command;
+```
+
+### Dongle Information
+
+```c
+/* Via callback (received during init) */
+void on_dongle_info(struct carlinkit_ctx *ctx,
+		    const struct carlinkit_dongle_info *info, void *user)
+{
+	if (info->firmware_version)
+		printf("Firmware: %s\n", info->firmware_version);
+	if (info->bt_name)
+		printf("BT Name: %s\n", info->bt_name);
+}
+
+callbacks.on_dongle_info = on_dongle_info;
+
+/* Or query cached info at any time */
+struct carlinkit_dongle_info info;
+carlinkit_get_dongle_info(ctx, &info);
 ```
 
 ### Statistics
