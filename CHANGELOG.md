@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.3.2
+## 0.4.0
+
+### New Features
+
+- Add audio stream command callback (`on_audio_command`) for start/stop events on media, navigation, Siri, phone call, and alert streams
+- Expose `volume` field in `struct carlinkit_audio_info` from the dongle audio header
+- Add `CARLINKIT_MSG_AUDIO_COMMAND` sync message type
 
 ### Bug Fixes
 

@@ -182,6 +182,23 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_AUDIO_WIRE_PHONE 0x04
 
 /*
+ * Audio command values (1-byte payload in AUDIO message)
+ */
+#define CARLINKIT_AUDIO_CMD_OUTPUT_START    1
+#define CARLINKIT_AUDIO_CMD_OUTPUT_STOP	    2
+#define CARLINKIT_AUDIO_CMD_INPUT_CONFIG    3
+#define CARLINKIT_AUDIO_CMD_PHONECALL_START 4
+#define CARLINKIT_AUDIO_CMD_PHONECALL_STOP  5
+#define CARLINKIT_AUDIO_CMD_NAVI_START	    6
+#define CARLINKIT_AUDIO_CMD_NAVI_STOP	    7
+#define CARLINKIT_AUDIO_CMD_SIRI_START	    8
+#define CARLINKIT_AUDIO_CMD_SIRI_STOP	    9
+#define CARLINKIT_AUDIO_CMD_MEDIA_START	    10
+#define CARLINKIT_AUDIO_CMD_MEDIA_STOP	    11
+#define CARLINKIT_AUDIO_CMD_ALERT_START	    12
+#define CARLINKIT_AUDIO_CMD_ALERT_STOP	    13
+
+/*
  * Phone type values (flags field of PHONE_TYPE message)
  */
 #define CARLINKIT_PHONE_WIRE_ANDROID_MIRROR 0x01

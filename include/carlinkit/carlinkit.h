@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 3
-#define CARLINKIT_VERSION_PATCH 2
+#define CARLINKIT_VERSION_MINOR 4
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -93,6 +93,25 @@ enum carlinkit_audio_channel {
 	CARLINKIT_AUDIO_NAVIGATION = 1,
 	CARLINKIT_AUDIO_SIRI = 2,
 	CARLINKIT_AUDIO_PHONE_CALL = 3,
+};
+
+/*
+ * Audio stream commands (sent as 1-byte payloads in audio messages)
+ */
+enum carlinkit_audio_command {
+	CARLINKIT_AUDIO_OUTPUT_START = 1,
+	CARLINKIT_AUDIO_OUTPUT_STOP = 2,
+	CARLINKIT_AUDIO_INPUT_CONFIG = 3,
+	CARLINKIT_AUDIO_PHONECALL_START = 4,
+	CARLINKIT_AUDIO_PHONECALL_STOP = 5,
+	CARLINKIT_AUDIO_NAVI_START = 6,
+	CARLINKIT_AUDIO_NAVI_STOP = 7,
+	CARLINKIT_AUDIO_SIRI_START = 8,
+	CARLINKIT_AUDIO_SIRI_STOP = 9,
+	CARLINKIT_AUDIO_MEDIA_START = 10,
+	CARLINKIT_AUDIO_MEDIA_STOP = 11,
+	CARLINKIT_AUDIO_ALERT_START = 12,
+	CARLINKIT_AUDIO_ALERT_STOP = 13,
 };
 
 /*
@@ -169,6 +188,7 @@ struct carlinkit_audio_info {
 	uint32_t sample_rate;
 	uint8_t channels;
 	uint8_t bits_per_sample;
+	float volume; /* 0.0 - 1.0, from dongle audio header */
 };
 
 /*
@@ -283,6 +303,11 @@ typedef void (*carlinkit_disconnect_cb)(struct carlinkit_ctx *ctx,
 typedef void (*carlinkit_request_host_ui_cb)(struct carlinkit_ctx *ctx,
 					     void *user);
 
+typedef void (*carlinkit_audio_command_cb)(struct carlinkit_ctx *ctx,
+					   enum carlinkit_audio_command command,
+					   enum carlinkit_audio_channel channel,
+					   void *user);
+
 typedef void (*carlinkit_hotplug_cb)(bool connected, void *user);
 
 typedef void (*carlinkit_log_cb)(enum carlinkit_log_level level,
@@ -300,6 +325,7 @@ struct carlinkit_callbacks {
 	carlinkit_phone_cb on_phone;
 	carlinkit_disconnect_cb on_disconnect;
 	carlinkit_request_host_ui_cb on_request_host_ui;
+	carlinkit_audio_command_cb on_audio_command;
 	void *user_data;
 };
 
@@ -314,6 +340,7 @@ enum carlinkit_msg_type {
 	CARLINKIT_MSG_PHONE = 5,
 	CARLINKIT_MSG_DISCONNECT = 6,
 	CARLINKIT_MSG_REQUEST_HOST_UI = 7,
+	CARLINKIT_MSG_AUDIO_COMMAND = 8,
 };
 
 /*
@@ -336,6 +363,10 @@ struct carlinkit_msg {
 		enum carlinkit_state state;
 		enum carlinkit_phone_type phone;
 		enum carlinkit_disconnect_reason disconnect;
+		struct {
+			enum carlinkit_audio_command command;
+			enum carlinkit_audio_channel channel;
+		} audio_cmd;
 	};
 };
 

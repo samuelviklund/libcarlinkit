@@ -74,11 +74,66 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 }
 
 /*
+ * Map wire audio_type to public channel enum
+ */
+static enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type)
+{
+	switch (wire_type) {
+	case CARLINKIT_AUDIO_WIRE_NAV:
+		return CARLINKIT_AUDIO_NAVIGATION;
+	case CARLINKIT_AUDIO_WIRE_SIRI:
+		return CARLINKIT_AUDIO_SIRI;
+	case CARLINKIT_AUDIO_WIRE_PHONE:
+		return CARLINKIT_AUDIO_PHONE_CALL;
+	default:
+		return CARLINKIT_AUDIO_MEDIA;
+	}
+}
+
+/*
+ * Map wire command byte to public audio command enum.
+ * Returns -1 if the value is not a known command.
+ */
+static int map_audio_command(uint8_t wire_cmd)
+{
+	if (wire_cmd >= CARLINKIT_AUDIO_CMD_OUTPUT_START &&
+	    wire_cmd <= CARLINKIT_AUDIO_CMD_ALERT_STOP)
+		return (int)wire_cmd;
+	return -1;
+}
+
+/*
+ * Deliver an audio command to the application
+ */
+static int deliver_audio_command(struct carlinkit_ctx *ctx,
+				 enum carlinkit_audio_command cmd,
+				 enum carlinkit_audio_channel channel)
+{
+	struct carlinkit_msg msg;
+
+	log_debug("audio command: %d channel=%d", cmd, channel);
+
+	if (ctx->async_mode && ctx->callbacks.on_audio_command) {
+		ctx->callbacks.on_audio_command(ctx, cmd, channel,
+						ctx->callbacks.user_data);
+	} else if (!ctx->async_mode) {
+		msg.type = CARLINKIT_MSG_AUDIO_COMMAND;
+		msg.audio_cmd.command = cmd;
+		msg.audio_cmd.channel = channel;
+		carlinkit_queue_push(&ctx->msg_queue, &msg);
+	}
+
+	return CARLINKIT_OK;
+}
+
+/*
  * Process audio data
  *
- * TODO: The audio format is not fully understood. For now we just
- * pass through the raw data. The reference implementation doesn't
- * seem to process audio at all.
+ * Audio packets have a 12-byte header (decode_type, volume, audio_type)
+ * followed by either:
+ *   - 1 byte: stream command (start/stop)
+ *   - 4 bytes: volume duration (float)
+ *   - N bytes: raw PCM data
  */
 int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 			    size_t len)
@@ -91,10 +146,9 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 	uint32_t decode_type;
 	int ret;
 
-	/* Audio packet has 12-byte header before PCM data */
 	if (len < sizeof(*ahdr)) {
 		log_warn("audio packet too short: %zu", len);
-		return CARLINKIT_OK; /* Don't fail on audio issues */
+		return CARLINKIT_OK;
 	}
 
 	ahdr = (struct carlinkit_audio_header *)data;
@@ -102,14 +156,6 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 	pcm_data = data + sizeof(*ahdr);
 	pcm_len = len - sizeof(*ahdr);
 
-	/* Decode type determines format (from node-carplay decodeTypeMap):
-	 * 1,2: 44100Hz stereo
-	 * 3: 8000Hz mono
-	 * 4: 48000Hz stereo
-	 * 5: 16000Hz mono
-	 * 6: 24000Hz mono
-	 * 7: 16000Hz stereo
-	 */
 	switch (decode_type) {
 	case 1:
 	case 2:
@@ -137,37 +183,32 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 		info.channels = 2;
 		break;
 	default:
-		/* Default to 48kHz stereo */
 		info.sample_rate = 48000;
 		info.channels = 2;
 		break;
 	}
 	info.bits_per_sample = 16;
+	info.volume = ahdr->volume;
+	info.channel = map_audio_channel(le32toh(ahdr->audio_type));
 
-	/* Map wire audio_type to public enum */
-	switch (le32toh(ahdr->audio_type)) {
-	case CARLINKIT_AUDIO_WIRE_NAV:
-		info.channel = CARLINKIT_AUDIO_NAVIGATION;
-		break;
-	case CARLINKIT_AUDIO_WIRE_SIRI:
-		info.channel = CARLINKIT_AUDIO_SIRI;
-		break;
-	case CARLINKIT_AUDIO_WIRE_PHONE:
-		info.channel = CARLINKIT_AUDIO_PHONE_CALL;
-		break;
-	default:
-		info.channel = CARLINKIT_AUDIO_MEDIA;
-		break;
+	/* 1-byte payload: audio stream command */
+	if (pcm_len == 1) {
+		int cmd = map_audio_command(pcm_data[0]);
+
+		if (cmd < 0) {
+			log_debug("unknown audio command: %d", pcm_data[0]);
+			return CARLINKIT_OK;
+		}
+		return deliver_audio_command(
+			ctx, (enum carlinkit_audio_command)cmd, info.channel);
 	}
 
-	/* Check if this is a command (1 byte) or volume change (4 bytes) instead of PCM */
-	if (pcm_len == 1) {
-		/* Audio command - ignore for now */
-		log_debug("audio command: %d", pcm_data[0]);
-		return CARLINKIT_OK;
-	} else if (pcm_len == 4) {
-		/* Volume duration - ignore for now */
-		log_debug("audio volume duration");
+	/* 4-byte payload: volume duration (float, unused for now) */
+	if (pcm_len == 4) {
+		float duration;
+
+		memcpy(&duration, pcm_data, sizeof(duration));
+		log_debug("audio volume duration: %.2f", duration);
 		return CARLINKIT_OK;
 	}
 
