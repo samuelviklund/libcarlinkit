@@ -337,10 +337,8 @@ static int send_oem_icon(struct carlinkit_ctx *ctx)
 
 	/* Send icon PNG to all three size paths */
 	ret = send_config_file(ctx, FILENAME_ICON_120, icon->data, icon->size);
-	if (ret != CARLINKIT_OK) {
+	if (ret != CARLINKIT_OK)
 		log_warn("failed to send icon 120x120");
-		return ret;
-	}
 
 	ret = send_config_file(ctx, FILENAME_ICON_180, icon->data, icon->size);
 	if (ret != CARLINKIT_OK)
@@ -350,7 +348,13 @@ static int send_oem_icon(struct carlinkit_ctx *ctx)
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send icon 256x256");
 
-	/* Build and send airplay.conf */
+	/*
+	 * Build and send airplay.conf.
+	 *
+	 * Note: box_name and icon->label are interpolated without
+	 * sanitization.  Callers must not include newlines or other
+	 * control characters that could inject extra config directives.
+	 */
 	box_name = ctx->box_name ? ctx->box_name : DEFAULT_BOX_NAME;
 
 	if (icon->label) {

@@ -188,7 +188,16 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 		break;
 	}
 	info.bits_per_sample = 16;
-	info.volume = ahdr->volume;
+
+	/* Byte-swap volume float from little-endian wire format */
+	{
+		uint32_t vol_bits;
+
+		memcpy(&vol_bits, &ahdr->volume, sizeof(vol_bits));
+		vol_bits = le32toh(vol_bits);
+		memcpy(&info.volume, &vol_bits, sizeof(info.volume));
+	}
+
 	info.channel = map_audio_channel(le32toh(ahdr->audio_type));
 
 	/* 1-byte payload: audio stream command */
@@ -255,7 +264,7 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 /*
  * Extract a JSON string value for the given key.
  * Returns a strdup'd string or NULL if not found.
- * Expects format: "key":"value"
+ * Handles optional whitespace after colon and escaped quotes.
  */
 char *json_get_string(const char *json, const char *key)
 {
@@ -263,7 +272,7 @@ char *json_get_string(const char *json, const char *key)
 	const char *start, *end;
 	int len;
 
-	len = snprintf(pattern, sizeof(pattern), "\"%s\":\"", key);
+	len = snprintf(pattern, sizeof(pattern), "\"%s\":", key);
 	if (len < 0 || (size_t)len >= sizeof(pattern))
 		return NULL;
 
@@ -272,8 +281,21 @@ char *json_get_string(const char *json, const char *key)
 		return NULL;
 
 	start += len;
-	end = strchr(start, '"');
-	if (!end)
+
+	/* Skip optional whitespace between colon and opening quote */
+	while (*start == ' ')
+		start++;
+
+	if (*start != '"')
+		return NULL;
+	start++; /* skip opening quote */
+
+	/* Find closing quote, skipping escaped quotes */
+	end = start;
+	while (*end && !(*end == '"' && (end == start || *(end - 1) != '\\')))
+		end++;
+
+	if (*end != '"')
 		return NULL;
 
 	if (end == start)
@@ -417,6 +439,7 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 	case MEDIA_SUBTYPE_COVER: {
 		const uint8_t *cover_data = data + 4;
 		size_t cover_size = len - 4;
+		int ret;
 
 		log_debug("media: album cover (%zu bytes)", cover_size);
 
@@ -436,7 +459,12 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 				return CARLINKIT_ERR_NOMEM;
 			memcpy(msg.album_cover.data, cover_data, cover_size);
 			msg.album_cover.size = cover_size;
-			carlinkit_queue_push(&ctx->msg_queue, &msg);
+
+			ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
+			if (ret != CARLINKIT_OK) {
+				free(msg.album_cover.data);
+				return ret;
+			}
 		}
 		return CARLINKIT_OK;
 	}
@@ -578,9 +606,18 @@ static void update_dongle_info(struct carlinkit_ctx *ctx, char **field,
 		free((void *)info.bt_name);
 		free((void *)info.wifi_name);
 	} else if (!ctx->async_mode) {
+		int ret;
+
 		msg.type = CARLINKIT_MSG_DONGLE_INFO;
 		msg.dongle_info = info;
-		carlinkit_queue_push(&ctx->msg_queue, &msg);
+		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
+		if (ret != CARLINKIT_OK) {
+			free((void *)info.firmware_version);
+			free((void *)info.manufacturer);
+			free((void *)info.bt_address);
+			free((void *)info.bt_name);
+			free((void *)info.wifi_name);
+		}
 	} else {
 		free((void *)info.firmware_version);
 		free((void *)info.manufacturer);
@@ -927,8 +964,10 @@ void *carlinkit_reader_thread(void *arg)
 			}
 		}
 
-		/* Process message */
-		ret = carlinkit_process_message(ctx, &hdr, payload);
+		/* Process message — pass NULL when there is no payload
+		 * so handlers don't read stale data from a prior msg */
+		ret = carlinkit_process_message(ctx, &hdr,
+						msg_len > 0 ? payload : NULL);
 		if (ret != CARLINKIT_OK) {
 			log_error("failed to process message: %s",
 				  carlinkit_strerror(ret));

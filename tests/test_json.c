@@ -144,6 +144,30 @@ static void test_json_get_int_large_value(void)
 	PASS();
 }
 
+static void test_json_get_string_escaped_quote(void)
+{
+	char *val;
+
+	TEST(json_get_string_escaped_quote);
+	val = json_get_string("{\"name\":\"he said \\\"hello\\\"\"}", "name");
+	ASSERT_NOT_NULL(val);
+	ASSERT_STR_EQ(val, "he said \\\"hello\\\"");
+	free(val);
+	PASS();
+}
+
+static void test_json_get_string_whitespace_after_colon(void)
+{
+	char *val;
+
+	TEST(json_get_string_whitespace_after_colon);
+	val = json_get_string("{\"name\": \"hello\"}", "name");
+	ASSERT_NOT_NULL(val);
+	ASSERT_STR_EQ(val, "hello");
+	free(val);
+	PASS();
+}
+
 void test_json(void)
 {
 	test_json_get_string_valid();
@@ -153,6 +177,8 @@ void test_json(void)
 	test_json_get_string_no_closing_quote();
 	test_json_get_string_spaces_in_value();
 	test_json_get_string_empty_json();
+	test_json_get_string_escaped_quote();
+	test_json_get_string_whitespace_after_colon();
 	test_json_get_int_valid();
 	test_json_get_int_zero();
 	test_json_get_int_negative();

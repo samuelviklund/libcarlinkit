@@ -8,6 +8,8 @@ add_executable(carlinkit_tests
     test_errors.c
     test_json.c
     test_audio.c
+    test_touch.c
+    test_msg.c
 )
 
 target_link_libraries(carlinkit_tests PRIVATE carlinkit)

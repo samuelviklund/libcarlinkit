@@ -126,11 +126,46 @@ static void test_queue_free_pending(void)
 	PASS();
 }
 
+static void test_queue_overflow_newest_retained(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg in, out;
+	int i;
+
+	TEST(queue_overflow_newest_retained);
+	carlinkit_queue_init(&queue);
+
+	/* Fill queue */
+	for (i = 0; i < CARLINKIT_QUEUE_MAX_SIZE; i++) {
+		in.type = CARLINKIT_MSG_STATE;
+		in.state = CARLINKIT_STATE_DISCONNECTED;
+		carlinkit_queue_push(&queue, &in);
+	}
+
+	/* Push a distinctive message that should be retained as newest */
+	in.type = CARLINKIT_MSG_DISCONNECT;
+	in.disconnect = CARLINKIT_DISCONNECT_UNPLUGGED;
+	carlinkit_queue_push(&queue, &in);
+
+	/* Drain to the last message */
+	for (i = 0; i < CARLINKIT_QUEUE_MAX_SIZE - 1; i++)
+		carlinkit_queue_pop(&queue, &out, 0);
+
+	/* Last message should be our distinctive one */
+	carlinkit_queue_pop(&queue, &out, 0);
+	ASSERT_EQ(out.type, CARLINKIT_MSG_DISCONNECT);
+	ASSERT_EQ(out.disconnect, CARLINKIT_DISCONNECT_UNPLUGGED);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
 void test_queue(void)
 {
 	test_queue_push_pop();
 	test_queue_empty_pop();
 	test_queue_fifo_order();
 	test_queue_overflow_drops();
+	test_queue_overflow_newest_retained();
 	test_queue_free_pending();
 }

@@ -3,6 +3,7 @@
  * libcarlinkit - USB communication
  */
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -344,8 +345,9 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 	if (!usb || !usb->handle || !data)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	ret = libusb_bulk_transfer(usb->handle, usb->ep_in, data, len,
-				   &transferred, timeout_ms);
+	ret = libusb_bulk_transfer(usb->handle, usb->ep_in, data,
+				   (int)MIN(len, (size_t)INT_MAX), &transferred,
+				   timeout_ms);
 
 	if (ret < 0) {
 		if (ret != LIBUSB_ERROR_TIMEOUT) {
@@ -375,7 +377,8 @@ int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 		return CARLINKIT_ERR_INVALID_PARAM;
 
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_out, (uint8_t *)data,
-				   len, &transferred, timeout_ms);
+				   (int)MIN(len, (size_t)INT_MAX), &transferred,
+				   timeout_ms);
 
 	if (ret < 0) {
 		log_error("USB write error: %s", libusb_strerror(ret));

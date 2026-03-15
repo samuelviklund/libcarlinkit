@@ -17,6 +17,8 @@ extern void test_queue(void);
 extern void test_errors(void);
 extern void test_json(void);
 extern void test_audio(void);
+extern void test_touch(void);
+extern void test_msg(void);
 
 int main(void)
 {
@@ -31,6 +33,8 @@ int main(void)
 	RUN_SUITE("Errors", test_errors);
 	RUN_SUITE("JSON", test_json);
 	RUN_SUITE("Audio", test_audio);
+	RUN_SUITE("Touch", test_touch);
+	RUN_SUITE("Message", test_msg);
 
 	TEST_SUMMARY();
 

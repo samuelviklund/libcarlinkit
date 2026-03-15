@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0
+
+### Bug Fixes
+
+- Fix data race in `carlinkit_set_state` by snapshotting callback under `state_lock`
+- Fix `carlinkit_ctx_free` invoking user callbacks after caller may have freed user_data
+- Fix `carlinkit_ctx_free` logging after freeing the context (use-after-free)
+- Fix data race in `hotplug_callback` reading globals without holding `g_init_lock`
+- Fix reader thread passing stale payload pointer to `carlinkit_process_message` for zero-length messages
+- Fix `json_get_string` truncating values containing escaped quotes
+- Fix `json_get_string` failing on JSON with whitespace between colon and opening quote
+- Fix audio volume float not byte-swapped on big-endian platforms
+- Fix memory leak in album cover and dongle info sync queue paths when `carlinkit_queue_push` fails
+- Fix potential integer truncation passing `size_t` to `libusb_bulk_transfer` (clamp to `INT_MAX`)
+
+### Improvements
+
+- Add unit tests for touch coordinate normalization (5 tests)
+- Add unit tests for `carlinkit_msg_free` for all allocating message types (7 tests)
+- Add unit test verifying queue overflow retains newest message
+- Add unit tests for JSON escaped quotes and whitespace handling
+- Use `long long` in test assertion output to support 64-bit values
+- Make OEM icon send error handling consistent (warn on all sizes, no early return)
+- Document unsanitized `box_name`/`label` interpolation in airplay.conf
+
 ## 0.4.0
 
 ### New Features

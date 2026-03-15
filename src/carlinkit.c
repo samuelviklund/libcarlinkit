@@ -252,6 +252,8 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 static int hotplug_callback(libusb_context *ctx, libusb_device *dev,
 			    libusb_hotplug_event event, void *user_data)
 {
+	carlinkit_hotplug_cb cb;
+	void *cb_user;
 	bool connected;
 	uint64_t suppress_until;
 
@@ -271,8 +273,14 @@ static int hotplug_callback(libusb_context *ctx, libusb_device *dev,
 
 	log_info("hotplug event: %s", connected ? "connected" : "disconnected");
 
-	if (g_hotplug_callback)
-		g_hotplug_callback(connected, g_hotplug_user);
+	/* Snapshot under lock to avoid racing with unregister */
+	pthread_mutex_lock(&g_init_lock);
+	cb = g_hotplug_callback;
+	cb_user = g_hotplug_user;
+	pthread_mutex_unlock(&g_init_lock);
+
+	if (cb)
+		cb(connected, cb_user);
 
 	return 0;
 }
@@ -418,12 +426,17 @@ void carlinkit_hotplug_unregister(void)
  */
 void carlinkit_set_state(struct carlinkit_ctx *ctx, enum carlinkit_state state)
 {
+	carlinkit_state_cb cb;
+	void *cb_user;
+
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->state = state;
+	cb = ctx->async_mode ? ctx->callbacks.on_state : NULL;
+	cb_user = ctx->callbacks.user_data;
 	pthread_mutex_unlock(&ctx->state_lock);
 
-	if (ctx->async_mode && ctx->callbacks.on_state)
-		ctx->callbacks.on_state(ctx, state, ctx->callbacks.user_data);
+	if (cb)
+		cb(ctx, state, cb_user);
 }
 
 /*
@@ -540,6 +553,13 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	if (!ctx)
 		return;
 
+	/* Clear callbacks before teardown so stop/disconnect won't
+	 * invoke user callbacks after the caller has freed user_data */
+	pthread_mutex_lock(&ctx->state_lock);
+	memset(&ctx->callbacks, 0, sizeof(ctx->callbacks));
+	ctx->async_mode = false;
+	pthread_mutex_unlock(&ctx->state_lock);
+
 	/* Stop if running */
 	carlinkit_stop(ctx);
 	carlinkit_disconnect(ctx);
@@ -556,9 +576,10 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->box_name);
-	free(ctx);
 
 	log_info("context freed");
+
+	free(ctx);
 }
 
 /*
