@@ -14,6 +14,11 @@
 
 - Cap `pcm_len` in `carlinkit_send_audio` to prevent excessive allocation
 
+### Improvements
+
+- Track and expose message queue drops via `queue_drops` in `carlinkit_stats`
+- Log warning when message queue overflows and drops oldest message
+
 ### Performance
 
 - Poll for device after USB reset instead of fixed 3-second sleep

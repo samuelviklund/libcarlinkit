@@ -280,6 +280,7 @@ struct carlinkit_stats {
 	uint32_t usb_read_errors;
 	uint32_t usb_write_errors;
 	uint32_t protocol_errors;
+	uint32_t queue_drops;
 	uint64_t uptime_ms;
 };
 

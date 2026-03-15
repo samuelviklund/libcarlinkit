@@ -109,6 +109,7 @@ struct carlinkit_msg_queue {
 	struct carlinkit_msg_node *head;
 	struct carlinkit_msg_node *tail;
 	size_t count;
+	size_t drops;
 	pthread_mutex_t lock;
 	pthread_cond_t not_empty;
 };

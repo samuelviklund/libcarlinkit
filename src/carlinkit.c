@@ -1005,6 +1005,10 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 	stats->usb_write_errors = atomic_load(&ctx->stats.usb_write_errors);
 	stats->protocol_errors = atomic_load(&ctx->stats.protocol_errors);
 
+	pthread_mutex_lock(&ctx->msg_queue.lock);
+	stats->queue_drops = ctx->msg_queue.drops;
+	pthread_mutex_unlock(&ctx->msg_queue.lock);
+
 	pthread_mutex_lock(&ctx->stats.fps_lock);
 	stats->fps_current = ctx->stats.fps_current;
 	if (ctx->stats.start_time_ms > 0 && now > ctx->stats.start_time_ms) {

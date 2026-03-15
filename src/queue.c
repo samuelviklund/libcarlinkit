@@ -89,8 +89,10 @@ int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 		if (!queue->head)
 			queue->tail = NULL;
 		queue->count--;
+		queue->drops++;
 		carlinkit_msg_free(&old->msg);
 		free(old);
+		log_warn("message queue full, dropped oldest message");
 	}
 
 	if (queue->tail) {
