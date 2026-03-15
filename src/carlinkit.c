@@ -597,15 +597,40 @@ int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
 	if (!ctx || !info)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
+	memset(info, 0, sizeof(*info));
+
 	pthread_mutex_lock(&ctx->state_lock);
-	info->firmware_version = ctx->dongle_firmware_version;
-	info->manufacturer = ctx->dongle_manufacturer;
-	info->bt_address = ctx->dongle_bt_address;
-	info->bt_name = ctx->dongle_bt_name;
-	info->wifi_name = ctx->dongle_wifi_name;
+	info->firmware_version = ctx->dongle_firmware_version ?
+					 strdup(ctx->dongle_firmware_version) :
+					 NULL;
+	info->manufacturer = ctx->dongle_manufacturer ?
+				     strdup(ctx->dongle_manufacturer) :
+				     NULL;
+	info->bt_address =
+		ctx->dongle_bt_address ? strdup(ctx->dongle_bt_address) : NULL;
+	info->bt_name =
+		ctx->dongle_bt_name ? strdup(ctx->dongle_bt_name) : NULL;
+	info->wifi_name =
+		ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) : NULL;
 	pthread_mutex_unlock(&ctx->state_lock);
 
 	return CARLINKIT_OK;
+}
+
+/*
+ * Free dongle info
+ */
+void carlinkit_dongle_info_free(struct carlinkit_dongle_info *info)
+{
+	if (!info)
+		return;
+
+	free((void *)info->firmware_version);
+	free((void *)info->manufacturer);
+	free((void *)info->bt_address);
+	free((void *)info->bt_name);
+	free((void *)info->wifi_name);
+	memset(info, 0, sizeof(*info));
 }
 
 /*
@@ -677,7 +702,7 @@ int carlinkit_disconnect(struct carlinkit_ctx *ctx)
 void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 				 enum carlinkit_disconnect_reason reason)
 {
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 
 	log_warn("disconnect: reason=%d", reason);
 

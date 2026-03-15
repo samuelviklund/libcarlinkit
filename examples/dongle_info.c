@@ -120,6 +120,7 @@ int main(void)
 			       info.bt_name ? info.bt_name : "(unknown)");
 			printf("  WiFi Name:    %s\n",
 			       info.wifi_name ? info.wifi_name : "(unknown)");
+			carlinkit_dongle_info_free(&info);
 		}
 	}
 

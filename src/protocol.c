@@ -566,10 +566,19 @@ int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 
 	pts = (struct carlinkit_multitouch_point *)(buf + sizeof(*hdr));
 	for (i = 0; i < count; i++) {
+		uint32_t norm_x, norm_y;
+
+		norm_x = (points[i].x * 10000) / ctx->config.display.width;
+		norm_y = (points[i].y * 10000) / ctx->config.display.height;
+		if (norm_x > 10000)
+			norm_x = 10000;
+		if (norm_y > 10000)
+			norm_y = 10000;
+
 		pts[i].id = htole32(points[i].id);
 		pts[i].action = htole32(points[i].action);
-		pts[i].x = htole32(points[i].x);
-		pts[i].y = htole32(points[i].y);
+		pts[i].x = htole32(norm_x);
+		pts[i].y = htole32(norm_y);
 	}
 
 	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_MULTITOUCH, buf,

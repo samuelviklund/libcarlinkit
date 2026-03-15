@@ -15,7 +15,10 @@
 
 - Cap `pcm_len` in `carlinkit_send_audio` to prevent excessive allocation
 - Fix use-after-free in async dongle info callback when concurrent messages arrive
+- Fix use-after-free in `carlinkit_get_dongle_info` by returning copies (caller must call `carlinkit_dongle_info_free`)
 - Fix data race on `phone_type` in `carlinkit_disconnect` (missing lock)
+- Normalize multitouch coordinates to 0-10000 range, matching single-touch behavior
+- Zero-initialize all message structs before use
 
 ### Improvements
 

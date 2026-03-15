@@ -455,6 +455,8 @@ CARLINKIT_API enum carlinkit_phone_type
 carlinkit_get_phone_type(struct carlinkit_ctx *ctx);
 CARLINKIT_API int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
 					    struct carlinkit_dongle_info *info);
+CARLINKIT_API void
+carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
 
 /*
  * Async mode (library-managed threads)

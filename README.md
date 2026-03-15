@@ -245,6 +245,8 @@ callbacks.on_dongle_info = on_dongle_info;
 /* Or query cached info at any time */
 struct carlinkit_dongle_info info;
 carlinkit_get_dongle_info(ctx, &info);
+/* ... use info ... */
+carlinkit_dongle_info_free(&info);
 ```
 
 ### Statistics

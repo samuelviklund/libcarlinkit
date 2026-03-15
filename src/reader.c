@@ -21,7 +21,7 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 	struct carlinkit_video_header *vhdr;
 	const uint8_t *video_data;
 	size_t video_len;
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 	int ret;
 
 	/* Video payload has a header before the actual H.264 data */
@@ -109,7 +109,7 @@ static int deliver_audio_command(struct carlinkit_ctx *ctx,
 				 enum carlinkit_audio_command cmd,
 				 enum carlinkit_audio_channel channel)
 {
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 
 	log_debug("audio command: %d channel=%d", cmd, channel);
 
@@ -140,7 +140,7 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 {
 	struct carlinkit_audio_header *ahdr;
 	struct carlinkit_audio_info info;
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 	const uint8_t *pcm_data;
 	size_t pcm_len;
 	uint32_t decode_type;
@@ -327,7 +327,7 @@ static int deliver_media(struct carlinkit_ctx *ctx,
 			 struct carlinkit_media_info *info, char *title,
 			 char *artist, char *album)
 {
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 	int ret;
 
 	log_debug("media: %s - %s (%u/%u ms)",
@@ -428,7 +428,7 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 						      cover_size,
 						      ctx->callbacks.user_data);
 		} else if (!ctx->async_mode) {
-			struct carlinkit_msg msg;
+			struct carlinkit_msg msg = { 0 };
 
 			msg.type = CARLINKIT_MSG_ALBUM_COVER;
 			msg.album_cover.data = malloc(cover_size);
@@ -453,7 +453,7 @@ static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
 			      size_t len)
 {
 	enum carlinkit_phone_type type;
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 	uint32_t phone_type_raw;
 
 	if (len < sizeof(uint32_t)) {
@@ -501,7 +501,7 @@ static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
 			   size_t len)
 {
 	uint32_t value;
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 
 	if (len < sizeof(uint32_t)) {
 		log_warn("command packet too short");
@@ -536,7 +536,7 @@ static void update_dongle_info(struct carlinkit_ctx *ctx, char **field,
 			       const char *label)
 {
 	struct carlinkit_dongle_info info;
-	struct carlinkit_msg msg;
+	struct carlinkit_msg msg = { 0 };
 	char *value;
 
 	if (len == 0)
@@ -621,7 +621,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 			ctx->callbacks.on_phone(ctx, CARLINKIT_PHONE_NONE,
 						ctx->callbacks.user_data);
 		} else if (!ctx->async_mode) {
-			struct carlinkit_msg msg;
+			struct carlinkit_msg msg = { 0 };
 			msg.type = CARLINKIT_MSG_PHONE;
 			msg.phone = CARLINKIT_PHONE_NONE;
 			carlinkit_queue_push(&ctx->msg_queue, &msg);
