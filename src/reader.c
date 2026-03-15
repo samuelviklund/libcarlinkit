@@ -76,7 +76,7 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 /*
  * Map wire audio_type to public channel enum
  */
-static enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type)
+enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type)
 {
 	switch (wire_type) {
 	case CARLINKIT_AUDIO_WIRE_NAV:
@@ -94,7 +94,7 @@ static enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type)
  * Map wire command byte to public audio command enum.
  * Returns -1 if the value is not a known command.
  */
-static int map_audio_command(uint8_t wire_cmd)
+int map_audio_command(uint8_t wire_cmd)
 {
 	if (wire_cmd >= CARLINKIT_AUDIO_CMD_OUTPUT_START &&
 	    wire_cmd <= CARLINKIT_AUDIO_CMD_ALERT_STOP)
@@ -257,7 +257,7 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
  * Returns a strdup'd string or NULL if not found.
  * Expects format: "key":"value"
  */
-static char *json_get_string(const char *json, const char *key)
+char *json_get_string(const char *json, const char *key)
 {
 	char pattern[128];
 	const char *start, *end;
@@ -287,7 +287,7 @@ static char *json_get_string(const char *json, const char *key)
  * Returns the value, or fallback if not found.
  * Expects format: "key":123
  */
-static long json_get_int(const char *json, const char *key, long fallback)
+long json_get_int(const char *json, const char *key, long fallback)
 {
 	char pattern[128];
 	const char *start;

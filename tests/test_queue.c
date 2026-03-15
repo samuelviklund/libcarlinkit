@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: MIT */
+
+#include "test.h"
+#include "internal.h"
+
+static void test_queue_push_pop(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg in, out;
+
+	TEST(queue_push_pop);
+	carlinkit_queue_init(&queue);
+
+	in.type = CARLINKIT_MSG_PHONE;
+	in.phone = CARLINKIT_PHONE_CARPLAY;
+
+	ASSERT_EQ(carlinkit_queue_push(&queue, &in), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_OK);
+	ASSERT_EQ(out.type, CARLINKIT_MSG_PHONE);
+	ASSERT_EQ(out.phone, CARLINKIT_PHONE_CARPLAY);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
+static void test_queue_empty_pop(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg out;
+
+	TEST(queue_empty_pop);
+	carlinkit_queue_init(&queue);
+
+	ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_ERR_TIMEOUT);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
+static void test_queue_fifo_order(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg in, out;
+
+	TEST(queue_fifo_order);
+	carlinkit_queue_init(&queue);
+
+	in.type = CARLINKIT_MSG_STATE;
+	in.state = CARLINKIT_STATE_CONNECTING;
+	carlinkit_queue_push(&queue, &in);
+
+	in.state = CARLINKIT_STATE_CONNECTED;
+	carlinkit_queue_push(&queue, &in);
+
+	in.state = CARLINKIT_STATE_STREAMING;
+	carlinkit_queue_push(&queue, &in);
+
+	carlinkit_queue_pop(&queue, &out, 0);
+	ASSERT_EQ(out.state, CARLINKIT_STATE_CONNECTING);
+
+	carlinkit_queue_pop(&queue, &out, 0);
+	ASSERT_EQ(out.state, CARLINKIT_STATE_CONNECTED);
+
+	carlinkit_queue_pop(&queue, &out, 0);
+	ASSERT_EQ(out.state, CARLINKIT_STATE_STREAMING);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
+static void test_queue_overflow_drops(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg in, out;
+	int i;
+
+	TEST(queue_overflow_drops);
+	carlinkit_queue_init(&queue);
+
+	/* Fill queue to max */
+	for (i = 0; i < CARLINKIT_QUEUE_MAX_SIZE; i++) {
+		in.type = CARLINKIT_MSG_STATE;
+		in.state = (enum carlinkit_state)(i % 4);
+		carlinkit_queue_push(&queue, &in);
+	}
+
+	ASSERT_EQ(queue.count, CARLINKIT_QUEUE_MAX_SIZE);
+	ASSERT_EQ(queue.drops, 0);
+
+	/* Push one more — should drop oldest */
+	in.type = CARLINKIT_MSG_DISCONNECT;
+	in.disconnect = CARLINKIT_DISCONNECT_USER;
+	carlinkit_queue_push(&queue, &in);
+
+	ASSERT_EQ(queue.count, CARLINKIT_QUEUE_MAX_SIZE);
+	ASSERT_EQ(queue.drops, 1);
+
+	/* Pop and verify oldest was dropped (first item was state 0,
+	 * so now first should be state 1) */
+	carlinkit_queue_pop(&queue, &out, 0);
+	ASSERT_EQ(out.type, CARLINKIT_MSG_STATE);
+	ASSERT_EQ(out.state, CARLINKIT_STATE_CONNECTING);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
+static void test_queue_free_pending(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg in;
+	int i;
+
+	TEST(queue_free_pending);
+	carlinkit_queue_init(&queue);
+
+	/* Push several messages then free without popping */
+	for (i = 0; i < 10; i++) {
+		in.type = CARLINKIT_MSG_STATE;
+		in.state = CARLINKIT_STATE_CONNECTED;
+		carlinkit_queue_push(&queue, &in);
+	}
+
+	carlinkit_queue_free(&queue);
+	/* No crash = pass */
+	PASS();
+}
+
+void test_queue(void)
+{
+	test_queue_push_pop();
+	test_queue_empty_pop();
+	test_queue_fifo_order();
+	test_queue_overflow_drops();
+	test_queue_free_pending();
+}

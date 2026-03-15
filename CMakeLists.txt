@@ -148,6 +148,13 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/carlinkit
 )
 
+# Tests
+option(BUILD_TESTS "Build unit tests" ON)
+if(BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
 # Examples
 if(BUILD_EXAMPLES)
     add_subdirectory(examples)
@@ -160,5 +167,6 @@ message(STATUS "")
 message(STATUS "  Build type:     ${CMAKE_BUILD_TYPE}")
 message(STATUS "  Shared libs:    ${BUILD_SHARED_LIBS}")
 message(STATUS "  Examples:       ${BUILD_EXAMPLES}")
+message(STATUS "  Tests:          ${BUILD_TESTS}")
 message(STATUS "  Debug logging:  ${CARLINKIT_DEBUG}")
 message(STATUS "")

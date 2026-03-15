@@ -229,6 +229,14 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 			    size_t len);
 
 /*
+ * Internal helpers (non-static for testability)
+ */
+char *json_get_string(const char *json, const char *key);
+long json_get_int(const char *json, const char *key, long fallback);
+enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type);
+int map_audio_command(uint8_t wire_cmd);
+
+/*
  * Disconnect handling
  */
 void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
