@@ -15,6 +15,7 @@
  */
 int carlinkit_queue_init(struct carlinkit_msg_queue *queue)
 {
+	pthread_condattr_t cattr;
 	int ret;
 
 	memset(queue, 0, sizeof(*queue));
@@ -23,7 +24,10 @@ int carlinkit_queue_init(struct carlinkit_msg_queue *queue)
 	if (ret != 0)
 		return CARLINKIT_ERR_THREAD;
 
-	ret = pthread_cond_init(&queue->not_empty, NULL);
+	pthread_condattr_init(&cattr);
+	pthread_condattr_setclock(&cattr, CLOCK_MONOTONIC);
+	ret = pthread_cond_init(&queue->not_empty, &cattr);
+	pthread_condattr_destroy(&cattr);
 	if (ret != 0) {
 		pthread_mutex_destroy(&queue->lock);
 		return CARLINKIT_ERR_THREAD;
@@ -133,7 +137,7 @@ int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
 			}
 		}
 	} else if (timeout_ms > 0) {
-		clock_gettime(CLOCK_REALTIME, &ts);
+		clock_gettime(CLOCK_MONOTONIC, &ts);
 		ts.tv_sec += timeout_ms / 1000;
 		ts.tv_nsec += (timeout_ms % 1000) * 1000000;
 		if (ts.tv_nsec >= 1000000000) {

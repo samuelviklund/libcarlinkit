@@ -246,6 +246,26 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 	if (config->timeouts.usb_write_ms <= 0)
 		log_warn("usb_write_ms should be positive");
 
+	if (config->box_name) {
+		for (const char *p = config->box_name; *p; p++) {
+			if (*p == '\n' || *p == '\r') {
+				log_error(
+					"box_name contains control characters");
+				return CARLINKIT_ERR_CONFIG;
+			}
+		}
+	}
+
+	if (config->oem_icon.label) {
+		for (const char *p = config->oem_icon.label; *p; p++) {
+			if (*p == '\n' || *p == '\r') {
+				log_error("oem_icon label contains control "
+					  "characters");
+				return CARLINKIT_ERR_CONFIG;
+			}
+		}
+	}
+
 	return CARLINKIT_OK;
 }
 
@@ -669,6 +689,16 @@ int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
 		ctx->dongle_bt_name ? strdup(ctx->dongle_bt_name) : NULL;
 	info->wifi_name =
 		ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) : NULL;
+
+	if ((ctx->dongle_firmware_version && !info->firmware_version) ||
+	    (ctx->dongle_manufacturer && !info->manufacturer) ||
+	    (ctx->dongle_bt_address && !info->bt_address) ||
+	    (ctx->dongle_bt_name && !info->bt_name) ||
+	    (ctx->dongle_wifi_name && !info->wifi_name)) {
+		pthread_mutex_unlock(&ctx->state_lock);
+		carlinkit_dongle_info_free(info);
+		return CARLINKIT_ERR_NOMEM;
+	}
 	pthread_mutex_unlock(&ctx->state_lock);
 
 	return CARLINKIT_OK;

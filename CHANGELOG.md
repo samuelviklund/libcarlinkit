@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2
+
+### Bug Fixes
+
+- Return `CARLINKIT_ERR_NOMEM` from `carlinkit_get_dongle_info` when any `strdup` fails instead of returning partial data
+- Use `CLOCK_MONOTONIC` for message queue timed waits to avoid hangs from system clock adjustments
+- Reject `box_name` and `oem_icon.label` containing newlines or carriage returns in `carlinkit_config_validate`
+
 ## 0.5.1
 
 ### Bug Fixes
