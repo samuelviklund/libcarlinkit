@@ -26,7 +26,7 @@ A C library for communicating with Carlinkit USB dongles (CPC200-CCPA, CPC200-Au
 
 ## Requirements
 
-- Linux (tested on Arch Linux, Ubuntu, Raspberry Pi OS)
+- Linux (tested on Arch Linux)
 - libusb-1.0
 - CMake 3.10+
 - pthread

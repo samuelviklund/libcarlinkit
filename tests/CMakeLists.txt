@@ -10,6 +10,7 @@ add_executable(carlinkit_tests
     test_audio.c
     test_touch.c
     test_msg.c
+    test_process.c
 )
 
 target_link_libraries(carlinkit_tests PRIVATE carlinkit)

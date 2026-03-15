@@ -15,6 +15,8 @@
 ### Improvements
 
 - Use `CARLINKIT_LOG_LEVEL` compile-time define as initial log level (makes `-DCARLINKIT_DEBUG=ON` work)
+- Add 20 tests for message processing: video (5), audio (7), and message dispatch (7)
+- Add test for `json_get_string` with escaped backslashes
 
 ### Performance
 

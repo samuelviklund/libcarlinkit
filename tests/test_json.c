@@ -168,6 +168,20 @@ static void test_json_get_string_whitespace_after_colon(void)
 	PASS();
 }
 
+static void test_json_get_string_escaped_backslash(void)
+{
+	char *val;
+
+	TEST(json_get_string_escaped_backslash);
+	/* \\\\" in JSON source = two backslashes then a quote.
+	 * The value is: path\\  (the quote after \\\\ closes the string) */
+	val = json_get_string("{\"name\":\"path\\\\\\\\\"}", "name");
+	ASSERT_NOT_NULL(val);
+	ASSERT_STR_EQ(val, "path\\\\\\\\");
+	free(val);
+	PASS();
+}
+
 void test_json(void)
 {
 	test_json_get_string_valid();
@@ -179,6 +193,7 @@ void test_json(void)
 	test_json_get_string_empty_json();
 	test_json_get_string_escaped_quote();
 	test_json_get_string_whitespace_after_colon();
+	test_json_get_string_escaped_backslash();
 	test_json_get_int_valid();
 	test_json_get_int_zero();
 	test_json_get_int_negative();
