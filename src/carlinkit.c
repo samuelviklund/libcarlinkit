@@ -540,6 +540,11 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 
 	/* Free resources */
 	free(ctx->send_buf);
+	free(ctx->dongle_firmware_version);
+	free(ctx->dongle_manufacturer);
+	free(ctx->dongle_bt_address);
+	free(ctx->dongle_bt_name);
+	free(ctx->dongle_wifi_name);
 	carlinkit_queue_free(&ctx->msg_queue);
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
@@ -581,6 +586,26 @@ enum carlinkit_phone_type carlinkit_get_phone_type(struct carlinkit_ctx *ctx)
 	pthread_mutex_unlock(&ctx->state_lock);
 
 	return type;
+}
+
+/*
+ * Get dongle info
+ */
+int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
+			      struct carlinkit_dongle_info *info)
+{
+	if (!ctx || !info)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	pthread_mutex_lock(&ctx->state_lock);
+	info->firmware_version = ctx->dongle_firmware_version;
+	info->manufacturer = ctx->dongle_manufacturer;
+	info->bt_address = ctx->dongle_bt_address;
+	info->bt_name = ctx->dongle_bt_name;
+	info->wifi_name = ctx->dongle_wifi_name;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return CARLINKIT_OK;
 }
 
 /*
@@ -944,6 +969,13 @@ void carlinkit_msg_free(struct carlinkit_msg *msg)
 		free((void *)msg->media.title);
 		free((void *)msg->media.artist);
 		free((void *)msg->media.album);
+		break;
+	case CARLINKIT_MSG_DONGLE_INFO:
+		free((void *)msg->dongle_info.firmware_version);
+		free((void *)msg->dongle_info.manufacturer);
+		free((void *)msg->dongle_info.bt_address);
+		free((void *)msg->dongle_info.bt_name);
+		free((void *)msg->dongle_info.wifi_name);
 		break;
 	default:
 		break;

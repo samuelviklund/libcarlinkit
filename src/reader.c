@@ -507,6 +507,69 @@ static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
 }
 
 /*
+ * Update a cached dongle info string and notify the application
+ */
+static void update_dongle_info(struct carlinkit_ctx *ctx, char **field,
+			       const uint8_t *data, uint32_t len,
+			       const char *label)
+{
+	struct carlinkit_dongle_info info;
+	struct carlinkit_msg msg;
+	char *value;
+
+	if (len == 0)
+		return;
+
+	value = strndup((const char *)data, len);
+	if (!value)
+		return;
+
+	/* Cache the value */
+	pthread_mutex_lock(&ctx->state_lock);
+	free(*field);
+	*field = value;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	log_info("dongle %s: %s", label, value);
+
+	/* Build info snapshot for delivery */
+	pthread_mutex_lock(&ctx->state_lock);
+	info.firmware_version = ctx->dongle_firmware_version;
+	info.manufacturer = ctx->dongle_manufacturer;
+	info.bt_address = ctx->dongle_bt_address;
+	info.bt_name = ctx->dongle_bt_name;
+	info.wifi_name = ctx->dongle_wifi_name;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	if (ctx->async_mode && ctx->callbacks.on_dongle_info) {
+		ctx->callbacks.on_dongle_info(ctx, &info,
+					      ctx->callbacks.user_data);
+	} else if (!ctx->async_mode) {
+		msg.type = CARLINKIT_MSG_DONGLE_INFO;
+		memset(&msg.dongle_info, 0, sizeof(msg.dongle_info));
+		msg.dongle_info.firmware_version =
+			ctx->dongle_firmware_version ?
+				strdup(ctx->dongle_firmware_version) :
+				NULL;
+		msg.dongle_info.manufacturer =
+			ctx->dongle_manufacturer ?
+				strdup(ctx->dongle_manufacturer) :
+				NULL;
+		msg.dongle_info.bt_address =
+			ctx->dongle_bt_address ?
+				strdup(ctx->dongle_bt_address) :
+				NULL;
+		msg.dongle_info.bt_name = ctx->dongle_bt_name ?
+						  strdup(ctx->dongle_bt_name) :
+						  NULL;
+		msg.dongle_info.wifi_name =
+			ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) :
+						NULL;
+		carlinkit_queue_push(&ctx->msg_queue, &msg);
+	}
+}
+
+/*
  * Process incoming message
  */
 int carlinkit_process_message(struct carlinkit_ctx *ctx,
@@ -559,7 +622,28 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		return process_command(ctx, payload, len);
 
 	case CARLINKIT_WIRE_BT_ADDR:
-		log_debug("bluetooth address message");
+		update_dongle_info(ctx, &ctx->dongle_bt_address, payload, len,
+				   "BT address");
+		break;
+
+	case CARLINKIT_WIRE_BT_DEVICE_NAME:
+		update_dongle_info(ctx, &ctx->dongle_bt_name, payload, len,
+				   "BT name");
+		break;
+
+	case CARLINKIT_WIRE_WIFI_DEVICE_NAME:
+		update_dongle_info(ctx, &ctx->dongle_wifi_name, payload, len,
+				   "WiFi name");
+		break;
+
+	case CARLINKIT_WIRE_MANUFACTURER_INFO:
+		update_dongle_info(ctx, &ctx->dongle_manufacturer, payload, len,
+				   "manufacturer");
+		break;
+
+	case CARLINKIT_WIRE_SOFTWARE_VERSION:
+		update_dongle_info(ctx, &ctx->dongle_firmware_version, payload,
+				   len, "firmware");
 		break;
 
 	case CARLINKIT_WIRE_BOX_SETTINGS:

@@ -192,6 +192,17 @@ struct carlinkit_audio_info {
 };
 
 /*
+ * Dongle information
+ */
+struct carlinkit_dongle_info {
+	const char *firmware_version;
+	const char *manufacturer;
+	const char *bt_address;
+	const char *bt_name;
+	const char *wifi_name;
+};
+
+/*
  * Media information (now playing)
  */
 struct carlinkit_media_info {
@@ -303,6 +314,10 @@ typedef void (*carlinkit_disconnect_cb)(struct carlinkit_ctx *ctx,
 typedef void (*carlinkit_request_host_ui_cb)(struct carlinkit_ctx *ctx,
 					     void *user);
 
+typedef void (*carlinkit_dongle_info_cb)(
+	struct carlinkit_ctx *ctx, const struct carlinkit_dongle_info *info,
+	void *user);
+
 typedef void (*carlinkit_audio_command_cb)(struct carlinkit_ctx *ctx,
 					   enum carlinkit_audio_command command,
 					   enum carlinkit_audio_channel channel,
@@ -326,6 +341,7 @@ struct carlinkit_callbacks {
 	carlinkit_disconnect_cb on_disconnect;
 	carlinkit_request_host_ui_cb on_request_host_ui;
 	carlinkit_audio_command_cb on_audio_command;
+	carlinkit_dongle_info_cb on_dongle_info;
 	void *user_data;
 };
 
@@ -341,6 +357,7 @@ enum carlinkit_msg_type {
 	CARLINKIT_MSG_DISCONNECT = 6,
 	CARLINKIT_MSG_REQUEST_HOST_UI = 7,
 	CARLINKIT_MSG_AUDIO_COMMAND = 8,
+	CARLINKIT_MSG_DONGLE_INFO = 9,
 };
 
 /*
@@ -367,6 +384,7 @@ struct carlinkit_msg {
 			enum carlinkit_audio_command command;
 			enum carlinkit_audio_channel channel;
 		} audio_cmd;
+		struct carlinkit_dongle_info dongle_info;
 	};
 };
 
@@ -424,6 +442,8 @@ CARLINKIT_API enum carlinkit_state
 carlinkit_get_state(struct carlinkit_ctx *ctx);
 CARLINKIT_API enum carlinkit_phone_type
 carlinkit_get_phone_type(struct carlinkit_ctx *ctx);
+CARLINKIT_API int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
+					    struct carlinkit_dongle_info *info);
 
 /*
  * Async mode (library-managed threads)

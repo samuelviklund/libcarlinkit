@@ -8,6 +8,10 @@ target_link_libraries(carlinkit_simple PRIVATE carlinkit)
 add_executable(carlinkit_dump dump.c)
 target_link_libraries(carlinkit_dump PRIVATE carlinkit)
 
+# Dongle info - print dongle information
+add_executable(carlinkit_dongle_info dongle_info.c)
+target_link_libraries(carlinkit_dongle_info PRIVATE carlinkit)
+
 # Reconnect test - stress test for connect/disconnect cycles
 add_executable(carlinkit_reconnect_test reconnect_test.c)
 target_link_libraries(carlinkit_reconnect_test PRIVATE carlinkit)

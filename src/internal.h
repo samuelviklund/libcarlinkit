@@ -186,6 +186,13 @@ struct carlinkit_ctx {
 	uint8_t *send_buf;
 	size_t send_buf_size;
 
+	/* Dongle info (cached from wire messages) */
+	char *dongle_firmware_version;
+	char *dongle_manufacturer;
+	char *dongle_bt_address;
+	char *dongle_bt_name;
+	char *dongle_wifi_name;
+
 	/* Statistics */
 	struct carlinkit_stats_internal stats;
 };
