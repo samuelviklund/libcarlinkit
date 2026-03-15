@@ -29,7 +29,7 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 4
+#define CARLINKIT_VERSION_MINOR 5
 #define CARLINKIT_VERSION_PATCH 0
 
 /*
