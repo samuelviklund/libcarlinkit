@@ -414,10 +414,32 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 	switch (subtype) {
 	case MEDIA_SUBTYPE_DATA:
 		return process_media_json(ctx, data, len);
-	case MEDIA_SUBTYPE_COVER:
-		log_debug("media: album cover (%zu bytes)", len - 4);
-		/* TODO: expose album cover via callback */
+	case MEDIA_SUBTYPE_COVER: {
+		const uint8_t *cover_data = data + 4;
+		size_t cover_size = len - 4;
+
+		log_debug("media: album cover (%zu bytes)", cover_size);
+
+		if (cover_size == 0)
+			return CARLINKIT_OK;
+
+		if (ctx->async_mode && ctx->callbacks.on_album_cover) {
+			ctx->callbacks.on_album_cover(ctx, cover_data,
+						      cover_size,
+						      ctx->callbacks.user_data);
+		} else if (!ctx->async_mode) {
+			struct carlinkit_msg msg;
+
+			msg.type = CARLINKIT_MSG_ALBUM_COVER;
+			msg.album_cover.data = malloc(cover_size);
+			if (!msg.album_cover.data)
+				return CARLINKIT_ERR_NOMEM;
+			memcpy(msg.album_cover.data, cover_data, cover_size);
+			msg.album_cover.size = cover_size;
+			carlinkit_queue_push(&ctx->msg_queue, &msg);
+		}
 		return CARLINKIT_OK;
+	}
 	default:
 		log_debug("media: unknown sub-type %u", subtype);
 		return CARLINKIT_OK;

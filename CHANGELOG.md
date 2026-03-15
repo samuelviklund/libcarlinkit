@@ -7,6 +7,7 @@
 - Add audio stream command callback (`on_audio_command`) for start/stop events on media, navigation, Siri, phone call, and alert streams
 - Expose `volume` field in `struct carlinkit_audio_info` from the dongle audio header
 - Add `CARLINKIT_MSG_AUDIO_COMMAND` sync message type
+- Expose album cover art via `on_album_cover` callback and `CARLINKIT_MSG_ALBUM_COVER` sync message
 - Parse and expose dongle info: firmware version, manufacturer, BT address/name, WiFi name
 - Add `on_dongle_info` callback, `CARLINKIT_MSG_DONGLE_INFO` sync message, and `carlinkit_get_dongle_info()` getter
 

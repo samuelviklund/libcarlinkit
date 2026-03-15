@@ -324,6 +324,10 @@ typedef void (*carlinkit_audio_command_cb)(struct carlinkit_ctx *ctx,
 					   enum carlinkit_audio_channel channel,
 					   void *user);
 
+typedef void (*carlinkit_album_cover_cb)(struct carlinkit_ctx *ctx,
+					 const uint8_t *data, size_t size,
+					 void *user);
+
 typedef void (*carlinkit_hotplug_cb)(bool connected, void *user);
 
 typedef void (*carlinkit_log_cb)(enum carlinkit_log_level level,
@@ -343,6 +347,7 @@ struct carlinkit_callbacks {
 	carlinkit_request_host_ui_cb on_request_host_ui;
 	carlinkit_audio_command_cb on_audio_command;
 	carlinkit_dongle_info_cb on_dongle_info;
+	carlinkit_album_cover_cb on_album_cover;
 	void *user_data;
 };
 
@@ -359,6 +364,7 @@ enum carlinkit_msg_type {
 	CARLINKIT_MSG_REQUEST_HOST_UI = 7,
 	CARLINKIT_MSG_AUDIO_COMMAND = 8,
 	CARLINKIT_MSG_DONGLE_INFO = 9,
+	CARLINKIT_MSG_ALBUM_COVER = 10,
 };
 
 /*
@@ -386,6 +392,10 @@ struct carlinkit_msg {
 			enum carlinkit_audio_channel channel;
 		} audio_cmd;
 		struct carlinkit_dongle_info dongle_info;
+		struct {
+			uint8_t *data;
+			size_t size;
+		} album_cover;
 	};
 };
 

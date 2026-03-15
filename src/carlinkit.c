@@ -979,6 +979,9 @@ void carlinkit_msg_free(struct carlinkit_msg *msg)
 		free((void *)msg->dongle_info.bt_name);
 		free((void *)msg->dongle_info.wifi_name);
 		break;
+	case CARLINKIT_MSG_ALBUM_COVER:
+		free(msg->album_cover.data);
+		break;
 	default:
 		break;
 	}
