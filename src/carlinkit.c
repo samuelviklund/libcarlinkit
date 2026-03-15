@@ -502,7 +502,11 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 	}
 
 	/* Initialize statistics */
-	carlinkit_stats_init(&ctx->stats);
+	ret = carlinkit_stats_init(&ctx->stats);
+	if (ret != CARLINKIT_OK) {
+		log_error("failed to init stats");
+		goto err_free_send_buf;
+	}
 
 	/* Initialize pipe for stop signaling */
 	ctx->stop_pipe[0] = -1;
@@ -513,6 +517,8 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 
 	return ctx;
 
+err_free_send_buf:
+	free(ctx->send_buf);
 err_free_queue:
 	carlinkit_queue_free(&ctx->msg_queue);
 err_destroy_write_lock:
@@ -546,6 +552,7 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	free(ctx->dongle_bt_name);
 	free(ctx->dongle_wifi_name);
 	carlinkit_queue_free(&ctx->msg_queue);
+	pthread_mutex_destroy(&ctx->stats.fps_lock);
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->box_name);

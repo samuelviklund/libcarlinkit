@@ -19,6 +19,8 @@
 - Fix data race on `phone_type` in `carlinkit_disconnect` (missing lock)
 - Normalize multitouch coordinates to 0-10000 range, matching single-touch behavior
 - Zero-initialize all message structs before use
+- Fix `fps_lock` mutex leak in `carlinkit_ctx_free`
+- Check `pthread_mutex_init` return value in `carlinkit_stats_init`
 
 ### Improvements
 

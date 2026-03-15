@@ -142,7 +142,7 @@ struct carlinkit_stats_internal {
 	pthread_mutex_t fps_lock;
 };
 
-void carlinkit_stats_init(struct carlinkit_stats_internal *stats);
+int carlinkit_stats_init(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_reset(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats,
 				 size_t bytes);

@@ -11,10 +11,15 @@
 /*
  * Initialize statistics
  */
-void carlinkit_stats_init(struct carlinkit_stats_internal *stats)
+int carlinkit_stats_init(struct carlinkit_stats_internal *stats)
 {
+	int ret;
+
 	memset(stats, 0, sizeof(*stats));
-	pthread_mutex_init(&stats->fps_lock, NULL);
+	ret = pthread_mutex_init(&stats->fps_lock, NULL);
+	if (ret != 0)
+		return CARLINKIT_ERR_THREAD;
+	return CARLINKIT_OK;
 }
 
 /*
