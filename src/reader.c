@@ -532,40 +532,39 @@ static void update_dongle_info(struct carlinkit_ctx *ctx, char **field,
 
 	log_info("dongle %s: %s", label, value);
 
-	/* Build info snapshot for delivery */
+	/* Snapshot cached strings under lock for safe delivery */
 	pthread_mutex_lock(&ctx->state_lock);
-	info.firmware_version = ctx->dongle_firmware_version;
-	info.manufacturer = ctx->dongle_manufacturer;
-	info.bt_address = ctx->dongle_bt_address;
-	info.bt_name = ctx->dongle_bt_name;
-	info.wifi_name = ctx->dongle_wifi_name;
+	info.firmware_version = ctx->dongle_firmware_version ?
+					strdup(ctx->dongle_firmware_version) :
+					NULL;
+	info.manufacturer = ctx->dongle_manufacturer ?
+				    strdup(ctx->dongle_manufacturer) :
+				    NULL;
+	info.bt_address =
+		ctx->dongle_bt_address ? strdup(ctx->dongle_bt_address) : NULL;
+	info.bt_name = ctx->dongle_bt_name ? strdup(ctx->dongle_bt_name) : NULL;
+	info.wifi_name =
+		ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) : NULL;
 	pthread_mutex_unlock(&ctx->state_lock);
 
 	if (ctx->async_mode && ctx->callbacks.on_dongle_info) {
 		ctx->callbacks.on_dongle_info(ctx, &info,
 					      ctx->callbacks.user_data);
+		free((void *)info.firmware_version);
+		free((void *)info.manufacturer);
+		free((void *)info.bt_address);
+		free((void *)info.bt_name);
+		free((void *)info.wifi_name);
 	} else if (!ctx->async_mode) {
 		msg.type = CARLINKIT_MSG_DONGLE_INFO;
-		memset(&msg.dongle_info, 0, sizeof(msg.dongle_info));
-		msg.dongle_info.firmware_version =
-			ctx->dongle_firmware_version ?
-				strdup(ctx->dongle_firmware_version) :
-				NULL;
-		msg.dongle_info.manufacturer =
-			ctx->dongle_manufacturer ?
-				strdup(ctx->dongle_manufacturer) :
-				NULL;
-		msg.dongle_info.bt_address =
-			ctx->dongle_bt_address ?
-				strdup(ctx->dongle_bt_address) :
-				NULL;
-		msg.dongle_info.bt_name = ctx->dongle_bt_name ?
-						  strdup(ctx->dongle_bt_name) :
-						  NULL;
-		msg.dongle_info.wifi_name =
-			ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) :
-						NULL;
+		msg.dongle_info = info;
 		carlinkit_queue_push(&ctx->msg_queue, &msg);
+	} else {
+		free((void *)info.firmware_version);
+		free((void *)info.manufacturer);
+		free((void *)info.bt_address);
+		free((void *)info.bt_name);
+		free((void *)info.wifi_name);
 	}
 }
 

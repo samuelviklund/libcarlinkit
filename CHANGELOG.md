@@ -13,6 +13,8 @@
 ### Bug Fixes
 
 - Cap `pcm_len` in `carlinkit_send_audio` to prevent excessive allocation
+- Fix use-after-free in async dongle info callback when concurrent messages arrive
+- Fix data race on `phone_type` in `carlinkit_disconnect` (missing lock)
 
 ### Improvements
 

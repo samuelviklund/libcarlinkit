@@ -145,7 +145,7 @@ config.display.fps = 60;        /* 1-60 */
 config.box_name = "MyCarPlay";  /* Name shown on phone (default: CarlinKit) */
 config.screen_dpi = 200;        /* Screen DPI (default: 200) */
 config.night_mode = false;
-config.left_hand_drive = false;
+config.left_hand_drive = true;  /* default: true */
 
 /* Timeout settings (milliseconds) */
 config.timeouts.usb_read_ms = 100;    /* default: 100 */

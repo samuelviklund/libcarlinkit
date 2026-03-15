@@ -662,7 +662,9 @@ int carlinkit_disconnect(struct carlinkit_ctx *ctx)
 	carlinkit_usb_close(&ctx->usb);
 
 	carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
+	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
+	pthread_mutex_unlock(&ctx->state_lock);
 
 	log_info("disconnected from dongle");
 
