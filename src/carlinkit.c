@@ -472,6 +472,27 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 		}
 	}
 
+	/* Deep-copy OEM icon data so caller can free their buffers */
+	if (config->oem_icon.data && config->oem_icon.size > 0) {
+		uint8_t *icon_copy = malloc(config->oem_icon.size);
+
+		if (!icon_copy) {
+			log_error("failed to allocate oem_icon data");
+			goto err_free_box_name;
+		}
+		memcpy(icon_copy, config->oem_icon.data, config->oem_icon.size);
+		ctx->config.oem_icon.data = icon_copy;
+	}
+	if (config->oem_icon.label) {
+		char *label_copy = strdup(config->oem_icon.label);
+
+		if (!label_copy) {
+			log_error("failed to allocate oem_icon label");
+			goto err_free_oem_icon;
+		}
+		ctx->config.oem_icon.label = label_copy;
+	}
+
 	/* Apply timeout defaults if not set */
 	if (ctx->config.timeouts.usb_read_ms <= 0)
 		ctx->config.timeouts.usb_read_ms =
@@ -489,7 +510,7 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 	ret = pthread_mutex_init(&ctx->state_lock, NULL);
 	if (ret != 0) {
 		log_error("failed to init state_lock");
-		goto err_free_box_name;
+		goto err_free_oem_icon;
 	}
 
 	/* Initialize USB */
@@ -538,6 +559,9 @@ err_destroy_write_lock:
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 err_destroy_state_lock:
 	pthread_mutex_destroy(&ctx->state_lock);
+err_free_oem_icon:
+	free((void *)ctx->config.oem_icon.data);
+	free((void *)ctx->config.oem_icon.label);
 err_free_box_name:
 	free(ctx->box_name);
 err_free_ctx:
@@ -571,6 +595,8 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	free(ctx->dongle_bt_address);
 	free(ctx->dongle_bt_name);
 	free(ctx->dongle_wifi_name);
+	free((void *)ctx->config.oem_icon.data);
+	free((void *)ctx->config.oem_icon.label);
 	carlinkit_queue_free(&ctx->msg_queue);
 	pthread_mutex_destroy(&ctx->stats.fps_lock);
 	pthread_mutex_destroy(&ctx->usb.write_lock);
@@ -730,14 +756,22 @@ int carlinkit_disconnect(struct carlinkit_ctx *ctx)
 void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 				 enum carlinkit_disconnect_reason reason)
 {
+	carlinkit_disconnect_cb cb;
+	void *cb_user;
+	bool async;
 	struct carlinkit_msg msg = { 0 };
 
 	log_warn("disconnect: reason=%d", reason);
 
-	if (ctx->async_mode && ctx->callbacks.on_disconnect) {
-		ctx->callbacks.on_disconnect(ctx, reason,
-					     ctx->callbacks.user_data);
-	} else if (!ctx->async_mode) {
+	pthread_mutex_lock(&ctx->state_lock);
+	async = ctx->async_mode;
+	cb = async ? ctx->callbacks.on_disconnect : NULL;
+	cb_user = ctx->callbacks.user_data;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	if (cb) {
+		cb(ctx, reason, cb_user);
+	} else if (!async) {
 		msg.type = CARLINKIT_MSG_DISCONNECT;
 		msg.disconnect = reason;
 		carlinkit_queue_push(&ctx->msg_queue, &msg);

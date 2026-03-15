@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+### Bug Fixes
+
+- Validate type_check field in received message headers (reader thread and `carlinkit_recv_header`)
+- Fix data races in all callback dispatch sites by snapshotting callback/user_data under `state_lock`
+- Fix `json_get_string` incorrectly handling escaped backslashes before quotes (count consecutive backslashes)
+- Deep-copy `oem_icon.data` and `oem_icon.label` in `carlinkit_ctx_new` to prevent use-after-free
+
 ## 0.5.0
 
 ### Bug Fixes

@@ -165,6 +165,16 @@ int carlinkit_recv_header(struct carlinkit_ctx *ctx,
 		return CARLINKIT_ERR_PROTOCOL;
 	}
 
+	/* Validate type checksum */
+	if (carlinkit_get_type(hdr) !=
+	    (carlinkit_get_type_check(hdr) ^ 0xFFFFFFFF)) {
+		log_error("type check mismatch: type=0x%08x check=0x%08x",
+			  carlinkit_get_type(hdr),
+			  carlinkit_get_type_check(hdr));
+		carlinkit_stats_protocol_error(&ctx->stats);
+		return CARLINKIT_ERR_PROTOCOL;
+	}
+
 	log_trace("recv header: type=0x%02X len=%u", carlinkit_get_type(hdr),
 		  carlinkit_get_length(hdr));
 
