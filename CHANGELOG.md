@@ -2,6 +2,10 @@
 
 ## 0.3.2
 
+### Bug Fixes
+
+- Cap `pcm_len` in `carlinkit_send_audio` to prevent excessive allocation
+
 ### Performance
 
 - Poll for device after USB reset instead of fixed 3-second sleep

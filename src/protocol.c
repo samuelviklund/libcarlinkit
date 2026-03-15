@@ -655,7 +655,8 @@ int carlinkit_send_audio(struct carlinkit_ctx *ctx, const uint8_t *pcm_data,
 	size_t buf_size;
 	int ret;
 
-	if (!ctx || !pcm_data || pcm_len == 0)
+	if (!ctx || !pcm_data || pcm_len == 0 ||
+	    pcm_len > CARLINKIT_MAX_PAYLOAD_SIZE)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
 	if (carlinkit_get_state(ctx) < CARLINKIT_STATE_CONNECTED)
