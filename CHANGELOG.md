@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.3
+
+### Bug Fixes
+
+- Fix a potential out-of-bounds read in `carlinkit_process_video` on 32-bit platforms where a malformed video-header length could overflow the payload size check
+- Return `CARLINKIT_ERR_NOT_CONNECTED` from `carlinkit_start` when the context is no longer streaming after exhausting reconnect attempts (a running stream with no phone yet still returns `CARLINKIT_OK`)
+- Read `start_time_ms` under `fps_lock` in `carlinkit_get_stats` to avoid a torn read on 32-bit platforms
+
+### Improvements
+
+- Hide internal library symbols so the shared object exports only the public API instead of leaking internal helpers such as `json_get_string` and `carlinkit_process_video`
+- Require `libusb-1.0 >= 1.0.16` (minimum for hotplug) and resolve libusb via `find_dependency` for static consumers of the CMake package
+- Remove a no-op volume byte-swap in `carlinkit_send_audio`
+- Add a copyright holder to `LICENSE` and the public header
+
 ## 0.5.2
 
 ### Bug Fixes

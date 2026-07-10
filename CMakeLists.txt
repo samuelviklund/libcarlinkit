@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(libcarlinkit
-    VERSION 0.5.2
+    VERSION 0.5.3
     DESCRIPTION "Carlinkit dongle communication library"
     LANGUAGES C
 )
@@ -45,7 +45,7 @@ endif()
 
 # Find dependencies
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(LIBUSB REQUIRED libusb-1.0)
+pkg_check_modules(LIBUSB REQUIRED libusb-1.0>=1.0.16)
 
 # Threads
 find_package(Threads REQUIRED)
@@ -73,6 +73,8 @@ set_target_properties(carlinkit PROPERTIES
     VERSION ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR}
     PUBLIC_HEADER "${CARLINKIT_HEADERS}"
+    C_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
 )
 
 # Include directories
@@ -152,6 +154,24 @@ install(FILES
 option(BUILD_TESTS "Build unit tests" ON)
 if(BUILD_TESTS)
     enable_testing()
+
+    # Non-installed static twin built with default visibility so the tests
+    # can call internal helpers (json_get_string, carlinkit_process_*, ...)
+    # that the shared library now hides. Compiles the sources a second time.
+    add_library(carlinkit_testlib STATIC EXCLUDE_FROM_ALL ${CARLINKIT_SOURCES})
+    set_target_properties(carlinkit_testlib PROPERTIES
+        POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(carlinkit_testlib PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${LIBUSB_INCLUDE_DIRS}
+    )
+    target_link_libraries(carlinkit_testlib PUBLIC
+        ${LIBUSB_LIBRARIES}
+        Threads::Threads
+    )
+    target_compile_definitions(carlinkit_testlib PRIVATE _GNU_SOURCE CARLINKIT_BUILD)
+
     add_subdirectory(tests)
 endif()
 

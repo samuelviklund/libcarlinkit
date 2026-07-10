@@ -13,12 +13,9 @@ add_executable(carlinkit_tests
     test_process.c
 )
 
-target_link_libraries(carlinkit_tests PRIVATE carlinkit)
-
-# Tests need access to internal headers (protocol.h, internal.h)
-target_include_directories(carlinkit_tests PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-)
+# Link the static twin (full symbols); it also exports the include paths
+# for the public and internal headers.
+target_link_libraries(carlinkit_tests PRIVATE carlinkit_testlib)
 
 # Register with ctest
 enable_testing()

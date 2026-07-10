@@ -34,8 +34,8 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 	video_len = le32toh(vhdr->length);
 	video_data = data + sizeof(*vhdr);
 
-	/* Sanity check */
-	if (sizeof(*vhdr) + video_len > len) {
+	/* Sanity check — avoid size_t overflow; len >= sizeof(*vhdr) here */
+	if (video_len > len - sizeof(*vhdr)) {
 		log_warn("video length mismatch: header says %zu, have %zu",
 			 video_len, len - sizeof(*vhdr));
 		video_len = len - sizeof(*vhdr);

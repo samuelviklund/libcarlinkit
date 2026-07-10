@@ -3,6 +3,12 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 
+# libusb is a PRIVATE dependency, so only static consumers must re-resolve it.
+if(NOT @BUILD_SHARED_LIBS@)
+    find_dependency(PkgConfig)
+    pkg_check_modules(libusb-1.0 REQUIRED IMPORTED_TARGET libusb-1.0)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/carlinkitTargets.cmake")
 
 check_required_components(carlinkit)

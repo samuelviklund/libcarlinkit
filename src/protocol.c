@@ -711,15 +711,8 @@ int carlinkit_send_audio(struct carlinkit_ctx *ctx, const uint8_t *pcm_data,
 		ahdr.decode_type = htole32(5); /* default: 16kHz mono */
 		break;
 	}
-	/* Byte-swap volume float to little-endian wire format */
-	{
-		float vol = 0.0f;
-		uint32_t vol_bits;
-
-		memcpy(&vol_bits, &vol, sizeof(vol_bits));
-		vol_bits = htole32(vol_bits);
-		memcpy(&ahdr.volume, &vol_bits, sizeof(ahdr.volume));
-	}
+	/* Mic volume is unused by the dongle; 0.0f is byte-order invariant */
+	ahdr.volume = 0.0f;
 	ahdr.audio_type = htole32(3);
 
 	memcpy(buf, &ahdr, sizeof(ahdr));

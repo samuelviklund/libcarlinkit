@@ -2,7 +2,7 @@
 /*
  * libcarlinkit - Carlinkit dongle communication library
  *
- * Copyright (c) 2025
+ * Copyright (c) 2025 Samuel Viklund
  */
 
 #ifndef CARLINKIT_H
@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 5
-#define CARLINKIT_VERSION_PATCH 2
+#define CARLINKIT_VERSION_PATCH 3
 
 /*
  * Error codes

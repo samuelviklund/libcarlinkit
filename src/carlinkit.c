@@ -1001,9 +1001,20 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 	if (wait_for_phone(ctx, phone_ready_ms))
 		return CARLINKIT_OK;
 
-	log_error("phone did not connect after %d attempts",
-		  CARLINKIT_MAX_PHONE_RETRIES + 1);
-	return CARLINKIT_OK; /* Still streaming, just no phone yet */
+	/*
+	 * Exhausted retries.  If the last reconnect failed we are no longer
+	 * streaming — report that.  Otherwise the stream is up and a phone may
+	 * still connect later, so this is not an error.
+	 */
+	if (carlinkit_get_state(ctx) < CARLINKIT_STATE_STREAMING) {
+		log_error("failed to reconnect after %d attempts",
+			  CARLINKIT_MAX_PHONE_RETRIES + 1);
+		return CARLINKIT_ERR_NOT_CONNECTED;
+	}
+
+	log_warn("phone did not connect after %d attempts; still streaming",
+		 CARLINKIT_MAX_PHONE_RETRIES + 1);
+	return CARLINKIT_OK;
 }
 
 /*
@@ -1116,6 +1127,7 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 			struct carlinkit_stats *stats)
 {
 	uint64_t now;
+	uint64_t start_time;
 
 	if (!ctx || !stats)
 		return CARLINKIT_ERR_INVALID_PARAM;
@@ -1135,9 +1147,10 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 	pthread_mutex_unlock(&ctx->msg_queue.lock);
 
 	pthread_mutex_lock(&ctx->stats.fps_lock);
+	start_time = ctx->stats.start_time_ms;
 	stats->fps_current = ctx->stats.fps_current;
-	if (ctx->stats.start_time_ms > 0 && now > ctx->stats.start_time_ms) {
-		uint64_t elapsed = now - ctx->stats.start_time_ms;
+	if (start_time > 0 && now > start_time) {
+		uint64_t elapsed = now - start_time;
 		if (elapsed > 0) {
 			stats->fps_average =
 				(ctx->stats.fps_total_frames * 1000) / elapsed;
@@ -1145,8 +1158,8 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 	}
 	pthread_mutex_unlock(&ctx->stats.fps_lock);
 
-	if (ctx->stats.start_time_ms > 0)
-		stats->uptime_ms = now - ctx->stats.start_time_ms;
+	if (start_time > 0)
+		stats->uptime_ms = now - start_time;
 	else
 		stats->uptime_ms = 0;
 

@@ -6,6 +6,6 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 Name: libcarlinkit
 Description: @PROJECT_DESCRIPTION@
 Version: @PROJECT_VERSION@
-Requires.private: libusb-1.0
+Requires.private: libusb-1.0 >= 1.0.16
 Libs: -L${libdir} -lcarlinkit
 Cflags: -I${includedir}
