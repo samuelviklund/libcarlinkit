@@ -139,7 +139,8 @@ static libusb_device *find_device(void)
 #define FIND_RETRY_INTERVAL_MS	 100
 #define USB_POST_RESET_SETTLE_MS 500
 
-int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
+int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
+		       atomic_int *cancel)
 {
 	libusb_device *dev;
 	libusb_device_handle *handle;
@@ -152,6 +153,8 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 	/* Find device, retrying until timeout */
 	dev = find_device();
 	while (!dev && elapsed_ms < timeout_ms) {
+		if (atomic_load(cancel) > 0)
+			return CARLINKIT_ERR_INTERRUPTED;
 		usleep(FIND_RETRY_INTERVAL_MS * 1000);
 		elapsed_ms += FIND_RETRY_INTERVAL_MS;
 		dev = find_device();
@@ -207,6 +210,8 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 	/* Poll for device to reappear, then let it stabilize */
 	dev = NULL;
 	while (!dev && elapsed_ms < timeout_ms) {
+		if (atomic_load(cancel) > 0)
+			return CARLINKIT_ERR_INTERRUPTED;
 		usleep(FIND_RETRY_INTERVAL_MS * 1000);
 		elapsed_ms += FIND_RETRY_INTERVAL_MS;
 		dev = find_device();
@@ -287,6 +292,7 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 
 	pthread_mutex_lock(&usb->write_lock);
 	usb->handle = handle;
+	atomic_store(&usb->write_broken, false);
 	pthread_mutex_unlock(&usb->write_lock);
 
 	log_info("USB device opened");
@@ -388,28 +394,37 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 
 /*
  * Write to USB (caller must hold write_lock)
+ *
+ * After a partial write the dongle takes the next message for the rest of
+ * this one.  There is no way to resync it, so further writes are refused and
+ * the reader thread ends the connection.
  */
 int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 			       size_t len, int timeout_ms)
 {
-	int transferred;
+	int transferred = 0;
 	int ret;
 
 	if (!usb || !usb->handle || !data)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
+	if (atomic_load(&usb->write_broken))
+		return CARLINKIT_ERR_IO;
+
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_out, (uint8_t *)data,
 				   (int)MIN(len, (size_t)INT_MAX), &transferred,
 				   timeout_ms);
 
+	if ((ret == 0 || ret == LIBUSB_ERROR_TIMEOUT) && transferred > 0 &&
+	    (size_t)transferred < len) {
+		log_error("partial write: %d/%zu", transferred, len);
+		atomic_store(&usb->write_broken, true);
+		return CARLINKIT_ERR_IO;
+	}
+
 	if (ret < 0) {
 		log_error("USB write error: %s", libusb_strerror(ret));
 		return map_libusb_error(ret);
-	}
-
-	if (transferred != (int)len) {
-		log_warn("short write: %d/%zu", transferred, len);
-		return CARLINKIT_ERR_IO;
 	}
 
 	return transferred;

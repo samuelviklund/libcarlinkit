@@ -27,6 +27,8 @@ int g_init_count;
 /* Hotplug suppression - ignore events until this time (ms) */
 _Atomic uint64_t g_hotplug_suppress_until;
 
+_Thread_local const struct carlinkit_ctx *g_current_ctx;
+
 /* Logging state */
 _Atomic enum carlinkit_log_level g_log_level = CARLINKIT_LOG_LEVEL;
 carlinkit_log_cb g_log_callback;
@@ -468,21 +470,95 @@ void carlinkit_hotplug_unregister(void)
 }
 
 /*
+ * Set state and notify the application if it changed during a session
+ * (caller must hold state_lock, which is released)
+ */
+static void set_state_unlock(struct carlinkit_ctx *ctx,
+			     enum carlinkit_state state)
+{
+	bool notify = ctx->session_active && ctx->state != state;
+	bool async = ctx->async_mode;
+	carlinkit_state_cb cb = ctx->callbacks.on_state;
+	void *cb_user = ctx->callbacks.user_data;
+	struct carlinkit_msg msg = { 0 };
+
+	ctx->state = state;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	if (!notify)
+		return;
+
+	if (!async) {
+		msg.type = CARLINKIT_MSG_STATE;
+		msg.state = state;
+		carlinkit_queue_push(&ctx->msg_queue, &msg);
+	} else if (cb) {
+		cb(ctx, state, cb_user);
+	}
+}
+
+/*
  * Set state (internal helper)
  */
 void carlinkit_set_state(struct carlinkit_ctx *ctx, enum carlinkit_state state)
 {
-	carlinkit_state_cb cb;
-	void *cb_user;
-
 	pthread_mutex_lock(&ctx->state_lock);
-	ctx->state = state;
-	cb = ctx->async_mode ? ctx->callbacks.on_state : NULL;
-	cb_user = ctx->callbacks.user_data;
-	pthread_mutex_unlock(&ctx->state_lock);
+	set_state_unlock(ctx, state);
+}
 
-	if (cb)
-		cb(ctx, state, cb_user);
+/*
+ * Lifecycle locking.  g_current_ctx is saved and restored because a callback
+ * of one context may operate on another.
+ */
+static void lifecycle_enter(struct carlinkit_ctx *ctx)
+{
+	ctx->outer_ctx = g_current_ctx;
+	g_current_ctx = ctx;
+}
+
+static bool lifecycle_trylock(struct carlinkit_ctx *ctx)
+{
+	if (g_current_ctx == ctx ||
+	    pthread_mutex_trylock(&ctx->lifecycle_lock) != 0)
+		return false;
+
+	lifecycle_enter(ctx);
+	return true;
+}
+
+static bool lifecycle_lock_cancel(struct carlinkit_ctx *ctx)
+{
+	if (g_current_ctx == ctx)
+		return false;
+
+	atomic_fetch_add(&ctx->cancel, 1);
+	pthread_mutex_lock(&ctx->lifecycle_lock);
+	atomic_fetch_sub(&ctx->cancel, 1);
+
+	lifecycle_enter(ctx);
+	return true;
+}
+
+/* The context may be freed by another thread as soon as this returns */
+static void lifecycle_unlock(struct carlinkit_ctx *ctx)
+{
+	g_current_ctx = ctx->outer_ctx;
+	pthread_mutex_unlock(&ctx->lifecycle_lock);
+}
+
+/*
+ * Sleep in short steps.  Returns false if cancelled.
+ */
+static bool sleep_cancellable(struct carlinkit_ctx *ctx, int ms)
+{
+	while (ms > 0) {
+		if (atomic_load(&ctx->cancel) > 0)
+			return false;
+		usleep(MIN(ms, 50) * 1000);
+		ms -= 50;
+	}
+
+	return atomic_load(&ctx->cancel) == 0;
 }
 
 /*
@@ -569,11 +645,17 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 		goto err_destroy_state_lock;
 	}
 
+	ret = pthread_mutex_init(&ctx->lifecycle_lock, NULL);
+	if (ret != 0) {
+		log_error("failed to init lifecycle_lock");
+		goto err_destroy_write_lock;
+	}
+
 	/* Initialize message queue */
 	ret = carlinkit_queue_init(&ctx->msg_queue);
 	if (ret != CARLINKIT_OK) {
 		log_error("failed to init message queue");
-		goto err_destroy_write_lock;
+		goto err_destroy_lifecycle_lock;
 	}
 
 	/* Allocate send buffer */
@@ -604,6 +686,8 @@ err_free_send_buf:
 	free(ctx->send_buf);
 err_free_queue:
 	carlinkit_queue_free(&ctx->msg_queue);
+err_destroy_lifecycle_lock:
+	pthread_mutex_destroy(&ctx->lifecycle_lock);
 err_destroy_write_lock:
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 err_destroy_state_lock:
@@ -626,15 +710,19 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	if (!ctx)
 		return;
 
-	/* Clear callbacks before teardown so stop/disconnect won't
-	 * invoke user callbacks after the caller has freed user_data */
+	if (g_current_ctx == ctx) {
+		log_error("context cannot be freed from its own callback");
+		return;
+	}
+
+	/* Clear callbacks before teardown so disconnect won't invoke user
+	 * callbacks after the caller has freed user_data */
 	pthread_mutex_lock(&ctx->state_lock);
 	memset(&ctx->callbacks, 0, sizeof(ctx->callbacks));
+	ctx->session_active = false;
 	ctx->async_mode = false;
 	pthread_mutex_unlock(&ctx->state_lock);
 
-	/* Stop if running */
-	carlinkit_stop(ctx);
 	carlinkit_disconnect(ctx);
 
 	/* Free resources */
@@ -648,6 +736,7 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	free((void *)ctx->config.oem_icon.label);
 	carlinkit_queue_free(&ctx->msg_queue);
 	pthread_mutex_destroy(&ctx->stats.fps_lock);
+	pthread_mutex_destroy(&ctx->lifecycle_lock);
 	pthread_mutex_destroy(&ctx->usb.write_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->box_name);
@@ -747,6 +836,84 @@ void carlinkit_dongle_info_free(struct carlinkit_dongle_info *info)
 }
 
 /*
+ * Stop and join the threads (caller must hold lifecycle_lock)
+ */
+static void stop_threads(struct carlinkit_ctx *ctx)
+{
+	uint8_t dummy = 1;
+	int i;
+
+	atomic_store(&ctx->reader_running, false);
+	atomic_store(&ctx->heartbeat_running, false);
+
+	if (ctx->stop_pipe[1] >= 0) {
+		if (write(ctx->stop_pipe[1], &dummy, 1) < 0)
+			log_warn("failed to write to stop pipe");
+	}
+
+	if (ctx->reader_created) {
+		pthread_join(ctx->reader_thread, NULL);
+		ctx->reader_created = false;
+	}
+
+	if (ctx->heartbeat_created) {
+		pthread_join(ctx->heartbeat_thread, NULL);
+		ctx->heartbeat_created = false;
+	}
+
+	for (i = 0; i < 2; i++) {
+		if (ctx->stop_pipe[i] >= 0) {
+			close(ctx->stop_pipe[i]);
+			ctx->stop_pipe[i] = -1;
+		}
+	}
+}
+
+/*
+ * Stop the threads and close the device, whatever state it is in
+ * (caller must hold lifecycle_lock)
+ */
+static void close_connection(struct carlinkit_ctx *ctx)
+{
+	/* End phone session so dongle is ready for a new connection */
+	carlinkit_disconnect_phone(ctx);
+
+	stop_threads(ctx);
+	carlinkit_usb_close(&ctx->usb);
+
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->phone_type = CARLINKIT_PHONE_NONE;
+	set_state_unlock(ctx, CARLINKIT_STATE_DISCONNECTED);
+}
+
+/*
+ * End the session: no callbacks or messages after this
+ * (caller must hold lifecycle_lock and have stopped the threads)
+ */
+static void end_session(struct carlinkit_ctx *ctx)
+{
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->session_active = false;
+	ctx->async_mode = false;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	carlinkit_queue_close(&ctx->msg_queue);
+}
+
+/*
+ * Stop streaming but keep the device open (caller must hold lifecycle_lock)
+ */
+static void stop_streaming(struct carlinkit_ctx *ctx)
+{
+	stop_threads(ctx);
+
+	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_STREAMING)
+		carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
+
+	end_session(ctx);
+}
+
+/*
  * Connect to dongle
  */
 int carlinkit_connect(struct carlinkit_ctx *ctx)
@@ -759,23 +926,35 @@ int carlinkit_connect(struct carlinkit_ctx *ctx)
 	if (!g_usb_ctx)
 		return CARLINKIT_ERR_NOT_CONNECTED;
 
-	if (carlinkit_get_state(ctx) != CARLINKIT_STATE_DISCONNECTED)
+	if (!lifecycle_trylock(ctx))
+		return CARLINKIT_ERR_BUSY;
+
+	if (carlinkit_get_state(ctx) != CARLINKIT_STATE_DISCONNECTED) {
+		lifecycle_unlock(ctx);
 		return CARLINKIT_ERR_ALREADY_CONNECTED;
+	}
+
+	/* Clean up after a connection that was lost */
+	close_connection(ctx);
+	end_session(ctx);
 
 	carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTING);
 
 	/* Open USB device */
-	ret = carlinkit_usb_open(&ctx->usb, ctx->config.timeouts.connect_ms);
+	ret = carlinkit_usb_open(&ctx->usb, ctx->config.timeouts.connect_ms,
+				 &ctx->cancel);
 	if (ret != CARLINKIT_OK) {
 		log_error("failed to open USB device");
 		carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
-		return ret;
+	} else {
+		carlinkit_queue_reset(&ctx->msg_queue);
+		carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
+		log_info("connected to dongle");
 	}
 
-	carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
-	log_info("connected to dongle");
+	lifecycle_unlock(ctx);
 
-	return CARLINKIT_OK;
+	return ret;
 }
 
 /*
@@ -786,31 +965,21 @@ int carlinkit_disconnect(struct carlinkit_ctx *ctx)
 	if (!ctx)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED)
-		return CARLINKIT_OK;
+	if (!lifecycle_lock_cancel(ctx))
+		return CARLINKIT_ERR_BUSY;
 
-	/* End phone session so dongle is ready for a new connection */
-	if (ctx->usb.handle)
-		carlinkit_disconnect_phone(ctx);
-
-	/* Stop reader thread if running */
-	carlinkit_stop(ctx);
-
-	/* Close USB */
-	carlinkit_usb_close(&ctx->usb);
-
-	carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
-	pthread_mutex_lock(&ctx->state_lock);
-	ctx->phone_type = CARLINKIT_PHONE_NONE;
-	pthread_mutex_unlock(&ctx->state_lock);
-
+	close_connection(ctx);
+	end_session(ctx);
 	log_info("disconnected from dongle");
+
+	lifecycle_unlock(ctx);
 
 	return CARLINKIT_OK;
 }
 
 /*
- * Handle disconnect event
+ * Handle loss of the connection.  Called by the reader thread, which must exit
+ * afterwards; the device stays open until the next disconnect or connect.
  */
 void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 				 enum carlinkit_disconnect_reason reason)
@@ -826,7 +995,9 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 	async = ctx->async_mode;
 	cb = async ? ctx->callbacks.on_disconnect : NULL;
 	cb_user = ctx->callbacks.user_data;
-	pthread_mutex_unlock(&ctx->state_lock);
+	atomic_store(&ctx->reader_running, false);
+	ctx->phone_type = CARLINKIT_PHONE_NONE;
+	set_state_unlock(ctx, CARLINKIT_STATE_DISCONNECTED);
 
 	if (cb) {
 		cb(ctx, reason, cb_user);
@@ -839,7 +1010,8 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 
 /*
  * Start threads, run the init sequence, and enter streaming state.
- * Returns CARLINKIT_OK on success.
+ * Returns CARLINKIT_OK on success.  On failure the caller must stop the
+ * threads.
  */
 static int start_streaming(struct carlinkit_ctx *ctx)
 {
@@ -855,7 +1027,6 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 	carlinkit_stats_reset(&ctx->stats);
 
 	/* Start heartbeat thread FIRST (like reference code) */
-	ctx->heartbeat_created = false;
 	if (ctx->config.timeouts.heartbeat_ms > 0) {
 		atomic_store(&ctx->heartbeat_running, true);
 		ret = pthread_create(&ctx->heartbeat_thread, NULL,
@@ -876,18 +1047,9 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 			     ctx);
 	if (ret != 0) {
 		log_error("failed to create reader thread: %s", strerror(ret));
-		atomic_store(&ctx->reader_running, false);
-		atomic_store(&ctx->heartbeat_running, false);
-		if (ctx->heartbeat_created) {
-			pthread_join(ctx->heartbeat_thread, NULL);
-			ctx->heartbeat_created = false;
-		}
-		close(ctx->stop_pipe[0]);
-		close(ctx->stop_pipe[1]);
-		ctx->stop_pipe[0] = -1;
-		ctx->stop_pipe[1] = -1;
 		return CARLINKIT_ERR_THREAD;
 	}
+	ctx->reader_created = true;
 
 	/* Give threads time to start */
 	usleep(50000); /* 50ms */
@@ -896,19 +1058,26 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 	ret = carlinkit_init_sequence(ctx);
 	if (ret != CARLINKIT_OK) {
 		log_error("initialization sequence failed");
-		carlinkit_stop(ctx);
 		return ret;
 	}
 
 	/* Send wifiConnect after 1 second delay (wireless mode only) */
 	if (ctx->config.wireless) {
-		usleep(1000000); /* 1 second */
+		if (!sleep_cancellable(ctx, 1000))
+			return CARLINKIT_ERR_INTERRUPTED;
 		ret = carlinkit_send_command(ctx, CARLINKIT_CMD_WIFI_CONNECT);
 		if (ret != CARLINKIT_OK)
 			log_warn("failed to send wifiConnect command");
 	}
 
-	carlinkit_set_state(ctx, CARLINKIT_STATE_STREAMING);
+	/* The reader may have lost the connection already */
+	pthread_mutex_lock(&ctx->state_lock);
+	if (!atomic_load(&ctx->reader_running)) {
+		pthread_mutex_unlock(&ctx->state_lock);
+		log_error("connection lost during initialization");
+		return CARLINKIT_ERR_USB_DISCONNECTED;
+	}
+	set_state_unlock(ctx, CARLINKIT_STATE_STREAMING);
 	log_info("streaming started");
 
 	return CARLINKIT_OK;
@@ -916,7 +1085,8 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 
 /*
  * Wait for a phone to connect within the given timeout.
- * Returns true if a phone connected, false on timeout.
+ * Returns true if a phone connected, false on timeout, cancellation or loss
+ * of the connection.
  */
 static bool wait_for_phone(struct carlinkit_ctx *ctx, int timeout_ms)
 {
@@ -926,14 +1096,11 @@ static bool wait_for_phone(struct carlinkit_ctx *ctx, int timeout_ms)
 		if (!atomic_load(&ctx->reader_running))
 			return false;
 
-		pthread_mutex_lock(&ctx->state_lock);
-		if (ctx->phone_type != CARLINKIT_PHONE_NONE) {
-			pthread_mutex_unlock(&ctx->state_lock);
+		if (carlinkit_get_phone_type(ctx) != CARLINKIT_PHONE_NONE)
 			return true;
-		}
-		pthread_mutex_unlock(&ctx->state_lock);
 
-		usleep(100000); /* 100 ms */
+		if (!sleep_cancellable(ctx, 100))
+			return false;
 		elapsed_ms += 100;
 	}
 
@@ -941,34 +1108,43 @@ static bool wait_for_phone(struct carlinkit_ctx *ctx, int timeout_ms)
 }
 
 /*
- * Start async mode
+ * Full disconnect cycle — mirrors what an application would do between
+ * connection attempts.
  */
-int carlinkit_start(struct carlinkit_ctx *ctx,
-		    const struct carlinkit_callbacks *callbacks)
+static int restart_streaming(struct carlinkit_ctx *ctx)
 {
-	int phone_ready_ms;
-	int attempt;
 	int ret;
 
-	if (!ctx)
-		return CARLINKIT_ERR_INVALID_PARAM;
+	close_connection(ctx);
+	if (!sleep_cancellable(ctx, 1000)) /* 1 second settle time */
+		return CARLINKIT_ERR_INTERRUPTED;
 
-	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED)
-		return CARLINKIT_ERR_NOT_CONNECTED;
-
-	if (atomic_load(&ctx->reader_running))
-		return CARLINKIT_ERR_BUSY;
-
-	/* Set up callbacks */
-	if (callbacks) {
-		ctx->callbacks = *callbacks;
-		ctx->async_mode = true;
-	} else {
-		memset(&ctx->callbacks, 0, sizeof(ctx->callbacks));
-		ctx->async_mode = false;
+	ret = carlinkit_usb_open(&ctx->usb, ctx->config.timeouts.connect_ms,
+				 &ctx->cancel);
+	if (ret != CARLINKIT_OK) {
+		log_error("reconnect failed: %s", carlinkit_strerror(ret));
+		return ret;
 	}
 
-	phone_ready_ms = ctx->config.timeouts.phone_ready_ms;
+	carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
+
+	ret = start_streaming(ctx);
+	if (ret != CARLINKIT_OK) {
+		log_error("restart failed: %s", carlinkit_strerror(ret));
+		close_connection(ctx);
+	}
+
+	return ret;
+}
+
+/*
+ * Start streaming and wait for a phone, retrying as needed
+ */
+static int start_with_retries(struct carlinkit_ctx *ctx)
+{
+	int phone_ready_ms = ctx->config.timeouts.phone_ready_ms;
+	int attempt;
+	int ret;
 
 	ret = start_streaming(ctx);
 	if (ret != CARLINKIT_OK)
@@ -987,45 +1163,22 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 	for (attempt = 0; attempt < CARLINKIT_MAX_PHONE_RETRIES; attempt++) {
 		if (wait_for_phone(ctx, phone_ready_ms))
 			return CARLINKIT_OK;
+		if (atomic_load(&ctx->cancel) > 0)
+			return CARLINKIT_ERR_INTERRUPTED;
 
 		log_warn("phone not connected after %d ms, retrying (%d/%d)",
 			 phone_ready_ms, attempt + 1,
 			 CARLINKIT_MAX_PHONE_RETRIES);
 
-		/* Full disconnect cycle — mirrors what an application
-		 * would do between connection attempts. */
-		carlinkit_disconnect(ctx);
-		usleep(1000000); /* 1 second settle time */
-
-		ret = carlinkit_usb_open(&ctx->usb,
-					 ctx->config.timeouts.connect_ms);
-		if (ret != CARLINKIT_OK) {
-			log_error("reconnect failed: %s",
-				  carlinkit_strerror(ret));
-			continue;
-		}
-
-		carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
-
-		/* Restore async mode — disconnect/stop clears it */
-		ctx->async_mode = (callbacks != NULL);
-		pthread_mutex_lock(&ctx->state_lock);
-		ctx->phone_type = CARLINKIT_PHONE_NONE;
-		pthread_mutex_unlock(&ctx->state_lock);
-
-		ret = start_streaming(ctx);
-		if (ret != CARLINKIT_OK) {
-			log_error("restart failed: %s",
-				  carlinkit_strerror(ret));
-			carlinkit_usb_close(&ctx->usb);
-			carlinkit_set_state(ctx, CARLINKIT_STATE_DISCONNECTED);
-			continue;
-		}
+		if (restart_streaming(ctx) == CARLINKIT_ERR_INTERRUPTED)
+			return CARLINKIT_ERR_INTERRUPTED;
 	}
 
 	/* Final attempt — wait one more time */
 	if (wait_for_phone(ctx, phone_ready_ms))
 		return CARLINKIT_OK;
+	if (atomic_load(&ctx->cancel) > 0)
+		return CARLINKIT_ERR_INTERRUPTED;
 
 	/*
 	 * Exhausted retries.  If the last reconnect failed we are no longer
@@ -1044,52 +1197,65 @@ int carlinkit_start(struct carlinkit_ctx *ctx,
 }
 
 /*
- * Stop async mode
+ * Start async mode
  */
-int carlinkit_stop(struct carlinkit_ctx *ctx)
+int carlinkit_start(struct carlinkit_ctx *ctx,
+		    const struct carlinkit_callbacks *callbacks)
 {
-	uint8_t dummy = 1;
+	int ret;
 
 	if (!ctx)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	if (!atomic_load(&ctx->reader_running))
-		return CARLINKIT_OK;
+	if (!lifecycle_trylock(ctx))
+		return CARLINKIT_ERR_BUSY;
 
-	/* Signal threads to stop */
-	atomic_store(&ctx->reader_running, false);
-	atomic_store(&ctx->heartbeat_running, false);
-
-	if (ctx->stop_pipe[1] >= 0) {
-		if (write(ctx->stop_pipe[1], &dummy, 1) < 0)
-			log_warn("failed to write to stop pipe");
+	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_DISCONNECTED) {
+		lifecycle_unlock(ctx);
+		return CARLINKIT_ERR_NOT_CONNECTED;
 	}
 
-	/* Wait for reader thread */
-	pthread_join(ctx->reader_thread, NULL);
-
-	/* Wait for heartbeat thread if it was created */
-	if (ctx->heartbeat_created) {
-		pthread_join(ctx->heartbeat_thread, NULL);
-		ctx->heartbeat_created = false;
+	if (ctx->reader_created) {
+		lifecycle_unlock(ctx);
+		return CARLINKIT_ERR_BUSY;
 	}
 
-	/* Close pipe */
-	if (ctx->stop_pipe[0] >= 0) {
-		close(ctx->stop_pipe[0]);
-		ctx->stop_pipe[0] = -1;
-	}
-	if (ctx->stop_pipe[1] >= 0) {
-		close(ctx->stop_pipe[1]);
-		ctx->stop_pipe[1] = -1;
-	}
+	carlinkit_queue_reset(&ctx->msg_queue);
 
-	ctx->async_mode = false;
+	/* Set up callbacks */
+	pthread_mutex_lock(&ctx->state_lock);
+	if (callbacks)
+		ctx->callbacks = *callbacks;
+	else
+		memset(&ctx->callbacks, 0, sizeof(ctx->callbacks));
+	ctx->async_mode = (callbacks != NULL);
+	ctx->session_active = true;
+	pthread_mutex_unlock(&ctx->state_lock);
 
-	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_STREAMING)
-		carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
+	ret = start_with_retries(ctx);
+	if (ret != CARLINKIT_OK)
+		stop_streaming(ctx);
 
+	lifecycle_unlock(ctx);
+
+	return ret;
+}
+
+/*
+ * Stop async mode
+ */
+int carlinkit_stop(struct carlinkit_ctx *ctx)
+{
+	if (!ctx)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	if (!lifecycle_lock_cancel(ctx))
+		return CARLINKIT_ERR_BUSY;
+
+	stop_streaming(ctx);
 	log_info("streaming stopped");
+
+	lifecycle_unlock(ctx);
 
 	return CARLINKIT_OK;
 }
@@ -1100,10 +1266,15 @@ int carlinkit_stop(struct carlinkit_ctx *ctx)
 int carlinkit_recv_message(struct carlinkit_ctx *ctx, struct carlinkit_msg *msg,
 			   int timeout_ms)
 {
+	bool async;
+
 	if (!ctx || !msg)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	if (ctx->async_mode)
+	pthread_mutex_lock(&ctx->state_lock);
+	async = ctx->async_mode;
+	pthread_mutex_unlock(&ctx->state_lock);
+	if (async)
 		return CARLINKIT_ERR_BUSY;
 
 	return carlinkit_queue_pop(&ctx->msg_queue, msg, timeout_ms);

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0
+
+### Behavior Changes
+
+- `carlinkit_stop` and `carlinkit_disconnect` cancel a `carlinkit_connect` or `carlinkit_start` running in another thread, which returns `CARLINKIT_ERR_INTERRUPTED`, and wait for it to finish
+- Connect, disconnect, start and stop return `CARLINKIT_ERR_BUSY` when called from a callback of the same context; `carlinkit_ctx_free` logs an error and does nothing
+- The state becomes `CARLINKIT_STATE_DISCONNECTED` when the connection is lost, and `carlinkit_connect` can then be called without disconnecting first
+- `carlinkit_recv_message` returns `CARLINKIT_ERR_NOT_CONNECTED` after stop or disconnect once the remaining messages are read
+- Sync mode receives `CARLINKIT_MSG_STATE` messages
+
+### Bug Fixes
+
+- Fix `carlinkit_start` reopening a dongle that another thread had disconnected, and using the context after it was freed
+- Fix concurrent `carlinkit_stop` and `carlinkit_disconnect` calls joining the same threads twice
+- Fix `on_state` only ever reporting `CARLINKIT_STATE_STREAMING`
+- Fix `carlinkit_recv_message` waiting forever after stop, and returning messages from the previous session
+- Report a disconnect when the reader thread exits because it is out of memory
+- End the connection after a partial USB write instead of sending the dongle messages it will misread
+
+### Improvements
+
+- Add session tests for cancellation, state reporting and loss of the connection
+
 ## 0.5.5
 
 ### Bug Fixes

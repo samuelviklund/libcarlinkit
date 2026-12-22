@@ -84,9 +84,11 @@ struct carlinkit_usb {
 	uint8_t ep_out;
 	int interface;
 	pthread_mutex_t write_lock;
+	atomic_bool write_broken; /* a message was only partly sent */
 };
 
-int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms);
+int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
+		       atomic_int *cancel);
 void carlinkit_usb_close(struct carlinkit_usb *usb);
 int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 		       int timeout_ms);
@@ -110,12 +112,15 @@ struct carlinkit_msg_queue {
 	struct carlinkit_msg_node *tail;
 	size_t count;
 	size_t drops;
+	bool closed;
 	pthread_mutex_t lock;
 	pthread_cond_t not_empty;
 };
 
 int carlinkit_queue_init(struct carlinkit_msg_queue *queue);
 void carlinkit_queue_free(struct carlinkit_msg_queue *queue);
+void carlinkit_queue_close(struct carlinkit_msg_queue *queue);
+void carlinkit_queue_reset(struct carlinkit_msg_queue *queue);
 int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 			 const struct carlinkit_msg *msg);
 int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
@@ -168,15 +173,26 @@ struct carlinkit_ctx {
 	/* USB */
 	struct carlinkit_usb usb;
 
+	/*
+	 * Lifecycle: connect, start, stop, disconnect and free hold
+	 * lifecycle_lock.  The last three first raise 'cancel', which makes a
+	 * connect or start in progress give up and release the lock.
+	 */
+	pthread_mutex_t lifecycle_lock;
+	const struct carlinkit_ctx *outer_ctx; /* see g_current_ctx */
+	atomic_int cancel;
+
 	/* Threading */
 	pthread_t reader_thread;
 	pthread_t heartbeat_thread;
 	atomic_bool reader_running;
 	atomic_bool heartbeat_running;
+	bool reader_created;
 	bool heartbeat_created;
 	int stop_pipe[2];
 
-	/* Async mode */
+	/* Session, from start until stop; protected by state_lock */
+	bool session_active;
 	bool async_mode;
 	struct carlinkit_callbacks callbacks;
 
@@ -257,6 +273,13 @@ void carlinkit_set_state(struct carlinkit_ctx *ctx, enum carlinkit_state state);
  * Time utilities
  */
 uint64_t carlinkit_get_time_ms(void);
+
+/*
+ * Context whose thread this is, or whose lifecycle_lock this thread holds.
+ * User callbacks run in both situations, and waiting for that context's
+ * threads or lock from there would deadlock.
+ */
+extern _Thread_local const struct carlinkit_ctx *g_current_ctx;
 
 /*
  * Global state

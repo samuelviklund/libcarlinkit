@@ -953,11 +953,14 @@ void *carlinkit_reader_thread(void *arg)
 	size_t skipped = 0; /* bytes skipped since sync was lost */
 	int ret;
 
+	g_current_ctx = ctx;
 	log_info("reader thread started");
 
 	rb.data = malloc(2 * CARLINKIT_USB_BUFFER_SIZE);
 	if (!rb.data) {
 		log_error("failed to allocate read buffer");
+		carlinkit_handle_disconnect(ctx,
+					    CARLINKIT_DISCONNECT_USB_ERROR);
 		return NULL;
 	}
 	rb.len = 0;
@@ -972,6 +975,13 @@ void *carlinkit_reader_thread(void *arg)
 		ret = poll(fds, 1, 0);
 		if (ret > 0 && (fds[0].revents & POLLIN)) {
 			log_debug("stop signal received");
+			break;
+		}
+
+		if (atomic_load(&ctx->usb.write_broken)) {
+			log_error("connection broken by a partial write");
+			carlinkit_handle_disconnect(
+				ctx, CARLINKIT_DISCONNECT_USB_ERROR);
 			break;
 		}
 
@@ -1046,6 +1056,9 @@ void *carlinkit_reader_thread(void *arg)
 				payload = malloc(payload_size);
 				if (!payload) {
 					log_error("failed to allocate payload");
+					carlinkit_handle_disconnect(
+						ctx,
+						CARLINKIT_DISCONNECT_USB_ERROR);
 					break;
 				}
 			}
@@ -1096,6 +1109,7 @@ void *carlinkit_heartbeat_thread(void *arg)
 	int elapsed_ms;
 	int ret;
 
+	g_current_ctx = ctx;
 	log_info("heartbeat thread started");
 
 	interval_ms = ctx->config.timeouts.heartbeat_ms;

@@ -37,19 +37,13 @@ int carlinkit_queue_init(struct carlinkit_msg_queue *queue)
 }
 
 /*
- * Free message queue
+ * Free all pending messages (caller must hold the queue lock)
  */
-void carlinkit_queue_free(struct carlinkit_msg_queue *queue)
+static void discard_messages(struct carlinkit_msg_queue *queue)
 {
 	struct carlinkit_msg_node *node;
 	struct carlinkit_msg_node *next;
 
-	if (!queue)
-		return;
-
-	pthread_mutex_lock(&queue->lock);
-
-	/* Free all pending messages */
 	node = queue->head;
 	while (node) {
 		next = node->next;
@@ -61,11 +55,45 @@ void carlinkit_queue_free(struct carlinkit_msg_queue *queue)
 	queue->head = NULL;
 	queue->tail = NULL;
 	queue->count = 0;
+}
 
+/*
+ * Free message queue
+ */
+void carlinkit_queue_free(struct carlinkit_msg_queue *queue)
+{
+	if (!queue)
+		return;
+
+	pthread_mutex_lock(&queue->lock);
+	discard_messages(queue);
 	pthread_mutex_unlock(&queue->lock);
 
 	pthread_cond_destroy(&queue->not_empty);
 	pthread_mutex_destroy(&queue->lock);
+}
+
+/*
+ * Wake all receivers.  Until the queue is reset, popping returns what is left
+ * and then CARLINKIT_ERR_NOT_CONNECTED instead of waiting.
+ */
+void carlinkit_queue_close(struct carlinkit_msg_queue *queue)
+{
+	pthread_mutex_lock(&queue->lock);
+	queue->closed = true;
+	pthread_cond_broadcast(&queue->not_empty);
+	pthread_mutex_unlock(&queue->lock);
+}
+
+/*
+ * Reopen the queue for a new session, without messages from the last one
+ */
+void carlinkit_queue_reset(struct carlinkit_msg_queue *queue)
+{
+	pthread_mutex_lock(&queue->lock);
+	discard_messages(queue);
+	queue->closed = false;
+	pthread_mutex_unlock(&queue->lock);
 }
 
 /*
@@ -128,7 +156,7 @@ int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
 
 	/* Wait for message */
 	if (timeout_ms < 0) {
-		while (!queue->head) {
+		while (!queue->head && !queue->closed) {
 			ret = pthread_cond_wait(&queue->not_empty,
 						&queue->lock);
 			if (ret != 0) {
@@ -145,7 +173,7 @@ int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
 			ts.tv_nsec -= 1000000000;
 		}
 
-		while (!queue->head) {
+		while (!queue->head && !queue->closed) {
 			ret = pthread_cond_timedwait(&queue->not_empty,
 						     &queue->lock, &ts);
 			if (ret == ETIMEDOUT) {
@@ -157,12 +185,13 @@ int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
 				return CARLINKIT_ERR_THREAD;
 			}
 		}
-	} else {
-		/* Non-blocking */
-		if (!queue->head) {
-			pthread_mutex_unlock(&queue->lock);
-			return CARLINKIT_ERR_TIMEOUT;
-		}
+	}
+
+	if (!queue->head) {
+		ret = queue->closed ? CARLINKIT_ERR_NOT_CONNECTED :
+				      CARLINKIT_ERR_TIMEOUT;
+		pthread_mutex_unlock(&queue->lock);
+		return ret;
 	}
 
 	/* Remove from queue */

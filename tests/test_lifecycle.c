@@ -20,6 +20,7 @@ int test_fail;
 int test_total;
 
 extern void test_framing(void);
+extern void test_session(void);
 
 static atomic_bool sending;
 static int hotplug_calls;
@@ -193,6 +194,7 @@ int main(void)
 	test_hotplug_unregister_in_callback();
 	RUN_SUITE("Connection", test_send_during_disconnect);
 	RUN_SUITE("Framing", test_framing);
+	RUN_SUITE("Session", test_session);
 
 	TEST_SUMMARY();
 

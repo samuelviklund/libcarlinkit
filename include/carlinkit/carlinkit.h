@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 5
-#define CARLINKIT_VERSION_PATCH 5
+#define CARLINKIT_VERSION_MINOR 6
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -446,6 +446,19 @@ CARLINKIT_API void carlinkit_ctx_free(struct carlinkit_ctx *ctx);
 
 /*
  * Connection management
+ *
+ * carlinkit_stop() and carlinkit_disconnect() may be called from any thread.
+ * They cancel a carlinkit_connect() or carlinkit_start() in progress, which
+ * then returns CARLINKIT_ERR_INTERRUPTED, and wait for it to finish.
+ *
+ * None of the connect, disconnect, start and stop functions can be called from
+ * a callback of the same context: they return CARLINKIT_ERR_BUSY.  Likewise,
+ * carlinkit_ctx_free() does nothing there.  Signal another thread instead.
+ *
+ * When the connection is lost the state becomes CARLINKIT_STATE_DISCONNECTED
+ * before on_disconnect is called.  Call carlinkit_connect() to reconnect,
+ * unless carlinkit_start() is still running: it retries by itself, and its
+ * return value tells the outcome.
  */
 CARLINKIT_API int carlinkit_connect(struct carlinkit_ctx *ctx);
 CARLINKIT_API int carlinkit_disconnect(struct carlinkit_ctx *ctx);
@@ -460,6 +473,9 @@ carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
 
 /*
  * Async mode (library-managed threads)
+ *
+ * Callbacks are only invoked from carlinkit_start() until carlinkit_stop() or
+ * carlinkit_disconnect() returns.  on_state reports changes in that period.
  */
 CARLINKIT_API int carlinkit_start(struct carlinkit_ctx *ctx,
 				  const struct carlinkit_callbacks *callbacks);
@@ -467,6 +483,10 @@ CARLINKIT_API int carlinkit_stop(struct carlinkit_ctx *ctx);
 
 /*
  * Sync mode (user-managed)
+ *
+ * Pass NULL callbacks to carlinkit_start().  After carlinkit_stop() or
+ * carlinkit_disconnect(), carlinkit_recv_message() returns the remaining
+ * messages and then CARLINKIT_ERR_NOT_CONNECTED, also if it was waiting.
  */
 CARLINKIT_API int carlinkit_recv_message(struct carlinkit_ctx *ctx,
 					 struct carlinkit_msg *msg,

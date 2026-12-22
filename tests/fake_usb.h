@@ -14,6 +14,15 @@
  */
 void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms);
 
+/* Fail reads and writes with "no device" until the device is opened again */
+void fake_usb_unplug(void);
+
+/* Let the next write time out after sending part of its data */
+void fake_usb_break_next_write(void);
+
+/* Number of times the device was opened */
+int fake_usb_open_count(void);
+
 /* Number of times a handle was closed while in use, or used after close */
 int fake_usb_handle_misuse(void);
 

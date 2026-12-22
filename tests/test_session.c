@@ -1,0 +1,414 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Start, stop and connection loss tests against the fake libusb
+ */
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <unistd.h>
+
+#include "test.h"
+#include "fake_usb.h"
+#include "internal.h"
+
+#define MAX_STATES 16
+#define WAIT_MS	   5000
+
+/* State changes seen by on_state */
+static enum carlinkit_state states[MAX_STATES];
+static atomic_int state_count;
+
+static atomic_int disconnect_reason;
+static atomic_int callback_result;
+static int start_result;
+
+static void on_state(struct carlinkit_ctx *ctx, enum carlinkit_state state,
+		     void *user)
+{
+	int i = atomic_load(&state_count);
+
+	if (i < MAX_STATES)
+		states[i] = state;
+	atomic_store(&state_count, i + 1);
+}
+
+static void on_disconnect(struct carlinkit_ctx *ctx,
+			  enum carlinkit_disconnect_reason reason, void *user)
+{
+	atomic_store(&disconnect_reason, (int)reason);
+}
+
+static const struct carlinkit_callbacks callbacks = {
+	.on_state = on_state,
+	.on_disconnect = on_disconnect,
+};
+
+/* Create a connected context; phone_ready_ms is how long start waits */
+static struct carlinkit_ctx *connect_ctx(int phone_ready_ms)
+{
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+
+	atomic_store(&state_count, 0);
+	atomic_store(&disconnect_reason, -1);
+	atomic_store(&callback_result, 1);
+
+	carlinkit_config_init(&config);
+	config.timeouts.phone_ready_ms = phone_ready_ms;
+
+	if (carlinkit_init() != CARLINKIT_OK)
+		return NULL;
+	ctx = carlinkit_ctx_new(&config);
+	if (!ctx || carlinkit_connect(ctx) != CARLINKIT_OK) {
+		carlinkit_ctx_free(ctx);
+		carlinkit_exit();
+		return NULL;
+	}
+
+	return ctx;
+}
+
+static void free_ctx(struct carlinkit_ctx *ctx)
+{
+	carlinkit_ctx_free(ctx);
+	carlinkit_exit();
+}
+
+static bool wait_until(atomic_int *value, int unwanted)
+{
+	int waited_ms;
+
+	for (waited_ms = 0; waited_ms < WAIT_MS; waited_ms += 10) {
+		if (atomic_load(value) != unwanted)
+			return true;
+		usleep(10000);
+	}
+
+	return false;
+}
+
+static void queue_phone_plugged(void)
+{
+	struct {
+		struct carlinkit_header hdr;
+		uint32_t type;
+	} msg;
+
+	carlinkit_set_magic(&msg.hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&msg.hdr, CARLINKIT_WIRE_PLUGGED);
+	carlinkit_set_length(&msg.hdr, sizeof(msg.type));
+	msg.type = htole32(CARLINKIT_PHONE_WIRE_CARPLAY);
+	fake_usb_queue_read(&msg, sizeof(msg), 0);
+}
+
+static void *start_thread(void *arg)
+{
+	start_result = carlinkit_start(arg, &callbacks);
+	return NULL;
+}
+
+static void *stop_thread(void *arg)
+{
+	carlinkit_stop(arg);
+	return NULL;
+}
+
+static void test_start_phone_connects(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+
+	TEST(start_returns_when_phone_connects);
+	ctx = connect_ctx(3000);
+	ASSERT_NOT_NULL(ctx);
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(300000);
+	queue_phone_plugged();
+	pthread_join(thread, NULL);
+
+	ASSERT_EQ(start_result, CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_CARPLAY);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/*
+ * Cancel start after delay_ms.  With a 200 ms phone timeout, 700 ms is in the
+ * pause before the first reconnect.
+ */
+static void check_cancel(int phone_ready_ms, int delay_ms)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	uint64_t start_ms;
+	int opens;
+
+	ctx = connect_ctx(phone_ready_ms);
+	ASSERT_NOT_NULL(ctx);
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep((useconds_t)delay_ms * 1000);
+
+	start_ms = carlinkit_get_time_ms();
+	ASSERT_EQ(carlinkit_disconnect(ctx), CARLINKIT_OK);
+	ASSERT_TRUE(carlinkit_get_time_ms() - start_ms < 1000);
+	opens = fake_usb_open_count();
+
+	pthread_join(thread, NULL);
+	ASSERT_EQ(start_result, CARLINKIT_ERR_INTERRUPTED);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_DISCONNECTED);
+	ASSERT_EQ(fake_usb_open_count(), opens);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void test_disconnect_cancels_wait(void)
+{
+	TEST(disconnect_cancels_phone_wait);
+	check_cancel(3000, 300);
+}
+
+static void test_disconnect_cancels_retry(void)
+{
+	TEST(disconnect_cancels_retry_pause);
+	check_cancel(200, 700);
+}
+
+/* Meaningful under AddressSanitizer */
+static void test_free_during_start(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+
+	TEST(free_waits_for_start);
+	ctx = connect_ctx(3000);
+	ASSERT_NOT_NULL(ctx);
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(300000);
+	free_ctx(ctx);
+	pthread_join(thread, NULL);
+	ASSERT_EQ(start_result, CARLINKIT_ERR_INTERRUPTED);
+	PASS();
+}
+
+static void test_concurrent_stop(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t threads[4];
+	int i;
+
+	TEST(concurrent_stop);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	for (i = 0; i < 4; i++)
+		pthread_create(&threads[i], NULL, stop_thread, ctx);
+	for (i = 0; i < 4; i++)
+		pthread_join(threads[i], NULL);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_CONNECTED);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void test_state_callbacks(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(state_callbacks);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+	carlinkit_stop(ctx);
+	ASSERT_EQ(atomic_load(&state_count), 2);
+	ASSERT_EQ(states[0], CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(states[1], CARLINKIT_STATE_CONNECTED);
+
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+	carlinkit_disconnect(ctx);
+	ASSERT_EQ(atomic_load(&state_count), 4);
+	ASSERT_EQ(states[2], CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(states[3], CARLINKIT_STATE_DISCONNECTED);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void test_sync_session(void)
+{
+	struct carlinkit_msg msg;
+	struct carlinkit_ctx *ctx;
+
+	TEST(sync_session_messages);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_EQ(carlinkit_start(ctx, NULL), CARLINKIT_OK);
+	carlinkit_disconnect(ctx);
+
+	/* What is left can still be read after disconnecting */
+	ASSERT_EQ(carlinkit_recv_message(ctx, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_STATE);
+	ASSERT_EQ(msg.state, CARLINKIT_STATE_STREAMING);
+
+	/* The unread DISCONNECTED message must not show up after a restart */
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_start(ctx, NULL), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_recv_message(ctx, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_STATE);
+	ASSERT_EQ(msg.state, CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(carlinkit_recv_message(ctx, &msg, 0), CARLINKIT_ERR_TIMEOUT);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void *receive_thread(void *arg)
+{
+	struct carlinkit_msg msg;
+	int ret;
+
+	do {
+		ret = carlinkit_recv_message(arg, &msg, -1);
+		if (ret == CARLINKIT_OK)
+			carlinkit_msg_free(&msg);
+	} while (ret == CARLINKIT_OK);
+	atomic_store(&callback_result, ret);
+
+	return NULL;
+}
+
+static void test_stop_wakes_receiver(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+
+	TEST(stop_wakes_receiver);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_start(ctx, NULL), CARLINKIT_OK);
+
+	pthread_create(&thread, NULL, receive_thread, ctx);
+	usleep(100000);
+	carlinkit_stop(ctx);
+	ASSERT_TRUE(wait_until(&callback_result, 1));
+	ASSERT_EQ(atomic_load(&callback_result), CARLINKIT_ERR_NOT_CONNECTED);
+	pthread_join(thread, NULL);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void on_phone_stop(struct carlinkit_ctx *ctx,
+			  enum carlinkit_phone_type type, void *user)
+{
+	atomic_store(&callback_result, carlinkit_stop(ctx));
+}
+
+static void on_state_disconnect(struct carlinkit_ctx *ctx,
+				enum carlinkit_state state, void *user)
+{
+	atomic_store(&callback_result, carlinkit_disconnect(ctx));
+}
+
+static void test_stop_in_callback(void)
+{
+	struct carlinkit_callbacks cb = { 0 };
+	struct carlinkit_ctx *ctx;
+
+	TEST(stop_in_callback_refused);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+
+	/* From the reader thread */
+	cb.on_phone = on_phone_stop;
+	ASSERT_EQ(carlinkit_start(ctx, &cb), CARLINKIT_OK);
+	queue_phone_plugged();
+	ASSERT_TRUE(wait_until(&callback_result, 1));
+	ASSERT_EQ(atomic_load(&callback_result), CARLINKIT_ERR_BUSY);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(carlinkit_stop(ctx), CARLINKIT_OK);
+
+	/* From the thread that called start */
+	atomic_store(&callback_result, 1);
+	cb.on_phone = NULL;
+	cb.on_state = on_state_disconnect;
+	ASSERT_EQ(carlinkit_start(ctx, &cb), CARLINKIT_OK);
+	ASSERT_EQ(atomic_load(&callback_result), CARLINKIT_ERR_BUSY);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void test_unplug(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(unplug_and_reconnect);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	fake_usb_unplug();
+	ASSERT_TRUE(wait_until(&disconnect_reason, -1));
+	ASSERT_EQ(atomic_load(&disconnect_reason),
+		  CARLINKIT_DISCONNECT_UNPLUGGED);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_DISCONNECTED);
+	ASSERT_EQ(states[atomic_load(&state_count) - 1],
+		  CARLINKIT_STATE_DISCONNECTED);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks),
+		  CARLINKIT_ERR_NOT_CONNECTED);
+
+	/* No explicit disconnect needed */
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void test_partial_write(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(partial_write_ends_connection);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	fake_usb_break_next_write();
+	ASSERT_EQ(carlinkit_send_touch(ctx, 1, 1, CARLINKIT_TOUCH_DOWN),
+		  CARLINKIT_ERR_IO);
+	ASSERT_TRUE(wait_until(&disconnect_reason, -1));
+	ASSERT_EQ(atomic_load(&disconnect_reason),
+		  CARLINKIT_DISCONNECT_USB_ERROR);
+
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_send_touch(ctx, 1, 1, CARLINKIT_TOUCH_DOWN),
+		  CARLINKIT_OK);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+void test_session(void)
+{
+	test_start_phone_connects();
+	test_disconnect_cancels_wait();
+	test_disconnect_cancels_retry();
+	test_free_during_start();
+	test_concurrent_stop();
+	test_state_callbacks();
+	test_sync_session();
+	test_stop_wakes_receiver();
+	test_stop_in_callback();
+	test_unplug();
+	test_partial_write();
+}
