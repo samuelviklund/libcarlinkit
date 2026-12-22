@@ -13,6 +13,39 @@
 #include "internal.h"
 
 /*
+ * Snapshot the callbacks.  Returns true in async mode.  In sync mode all
+ * callbacks are NULL and messages go to the queue instead.
+ */
+static bool get_callbacks(struct carlinkit_ctx *ctx,
+			  struct carlinkit_callbacks *cb)
+{
+	bool async;
+
+	memset(cb, 0, sizeof(*cb));
+
+	pthread_mutex_lock(&ctx->state_lock);
+	async = ctx->async_mode;
+	if (async)
+		*cb = ctx->callbacks;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return async;
+}
+
+/*
+ * Queue a message for sync mode.  Takes ownership of its data.
+ */
+static int queue_msg(struct carlinkit_ctx *ctx, struct carlinkit_msg *msg)
+{
+	int ret = carlinkit_queue_push(&ctx->msg_queue, msg);
+
+	if (ret != CARLINKIT_OK)
+		carlinkit_msg_free(msg);
+
+	return ret;
+}
+
+/*
  * Process video data
  */
 int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
@@ -21,8 +54,8 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 	struct carlinkit_video_header *vhdr;
 	const uint8_t *video_data;
 	size_t video_len;
+	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
-	int ret;
 
 	/* Video payload has a header before the actual H.264 data */
 	if (len < sizeof(*vhdr)) {
@@ -51,35 +84,21 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 	carlinkit_stats_video_frame(&ctx->stats, video_len);
 
 	/* Pass raw H.264 data directly - it already contains NAL units with start codes */
-	carlinkit_video_cb video_cb;
-	void *cb_user;
-	bool async;
-
-	pthread_mutex_lock(&ctx->state_lock);
-	async = ctx->async_mode;
-	video_cb = async ? ctx->callbacks.on_video : NULL;
-	cb_user = ctx->callbacks.user_data;
-	pthread_mutex_unlock(&ctx->state_lock);
-
-	if (video_cb) {
-		video_cb(ctx, video_data, video_len, 0, cb_user);
-	} else if (!async) {
-		msg.type = CARLINKIT_MSG_VIDEO;
-		msg.video.nal_data = malloc(video_len);
-		if (!msg.video.nal_data)
-			return CARLINKIT_ERR_NOMEM;
-		memcpy(msg.video.nal_data, video_data, video_len);
-		msg.video.nal_len = video_len;
-		msg.video.nal_type = 0;
-
-		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
-		if (ret != CARLINKIT_OK) {
-			free(msg.video.nal_data);
-			return ret;
-		}
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_video)
+			cb.on_video(ctx, video_data, video_len, 0,
+				    cb.user_data);
+		return CARLINKIT_OK;
 	}
 
-	return CARLINKIT_OK;
+	msg.type = CARLINKIT_MSG_VIDEO;
+	msg.video.nal_data = malloc(video_len);
+	if (!msg.video.nal_data)
+		return CARLINKIT_ERR_NOMEM;
+	memcpy(msg.video.nal_data, video_data, video_len);
+	msg.video.nal_len = video_len;
+
+	return queue_msg(ctx, &msg);
 }
 
 /*
@@ -114,33 +133,25 @@ int map_audio_command(uint8_t wire_cmd)
 /*
  * Deliver an audio command to the application
  */
-static int deliver_audio_command(struct carlinkit_ctx *ctx,
-				 enum carlinkit_audio_command cmd,
-				 enum carlinkit_audio_channel channel)
+static void deliver_audio_command(struct carlinkit_ctx *ctx,
+				  enum carlinkit_audio_command cmd,
+				  enum carlinkit_audio_channel channel)
 {
-	carlinkit_audio_command_cb cb;
-	void *cb_user;
-	bool async;
+	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
 
 	log_debug("audio command: %d channel=%d", cmd, channel);
 
-	pthread_mutex_lock(&ctx->state_lock);
-	async = ctx->async_mode;
-	cb = async ? ctx->callbacks.on_audio_command : NULL;
-	cb_user = ctx->callbacks.user_data;
-	pthread_mutex_unlock(&ctx->state_lock);
-
-	if (cb) {
-		cb(ctx, cmd, channel, cb_user);
-	} else if (!async) {
-		msg.type = CARLINKIT_MSG_AUDIO_COMMAND;
-		msg.audio_cmd.command = cmd;
-		msg.audio_cmd.channel = channel;
-		carlinkit_queue_push(&ctx->msg_queue, &msg);
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_audio_command)
+			cb.on_audio_command(ctx, cmd, channel, cb.user_data);
+		return;
 	}
 
-	return CARLINKIT_OK;
+	msg.type = CARLINKIT_MSG_AUDIO_COMMAND;
+	msg.audio_cmd.command = cmd;
+	msg.audio_cmd.channel = channel;
+	queue_msg(ctx, &msg);
 }
 
 /*
@@ -157,11 +168,11 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 {
 	struct carlinkit_audio_header *ahdr;
 	struct carlinkit_audio_info info;
+	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
 	const uint8_t *pcm_data;
 	size_t pcm_len;
 	uint32_t decode_type;
-	int ret;
 
 	if (len < sizeof(*ahdr)) {
 		log_warn("audio packet too short: %zu", len);
@@ -225,8 +236,9 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 			log_debug("unknown audio command: %d", pcm_data[0]);
 			return CARLINKIT_OK;
 		}
-		return deliver_audio_command(
-			ctx, (enum carlinkit_audio_command)cmd, info.channel);
+		deliver_audio_command(ctx, (enum carlinkit_audio_command)cmd,
+				      info.channel);
+		return CARLINKIT_OK;
 	}
 
 	/* 4-byte payload: volume duration (float, unused for now) */
@@ -247,40 +259,24 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 	/* Update statistics */
 	carlinkit_stats_audio_packet(&ctx->stats, pcm_len);
 
-	carlinkit_audio_cb audio_cb;
-	void *audio_cb_user;
-	bool audio_async;
-
-	pthread_mutex_lock(&ctx->state_lock);
-	audio_async = ctx->async_mode;
-	audio_cb = audio_async ? ctx->callbacks.on_audio : NULL;
-	audio_cb_user = ctx->callbacks.user_data;
-	pthread_mutex_unlock(&ctx->state_lock);
-
-	if (audio_cb) {
-		audio_cb(ctx, &info, pcm_data, pcm_len, audio_cb_user);
-	} else if (!audio_async) {
-		msg.type = CARLINKIT_MSG_AUDIO;
-		msg.audio.info = info;
-		msg.audio.pcm_data = malloc(pcm_len);
-		if (!msg.audio.pcm_data)
-			return CARLINKIT_ERR_NOMEM;
-		memcpy(msg.audio.pcm_data, pcm_data, pcm_len);
-		msg.audio.pcm_len = pcm_len;
-
-		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
-		if (ret != CARLINKIT_OK) {
-			free(msg.audio.pcm_data);
-			return ret;
-		}
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_audio)
+			cb.on_audio(ctx, &info, pcm_data, pcm_len,
+				    cb.user_data);
+		return CARLINKIT_OK;
 	}
 
-	return CARLINKIT_OK;
+	msg.type = CARLINKIT_MSG_AUDIO;
+	msg.audio.info = info;
+	msg.audio.pcm_data = malloc(pcm_len);
+	if (!msg.audio.pcm_data)
+		return CARLINKIT_ERR_NOMEM;
+	memcpy(msg.audio.pcm_data, pcm_data, pcm_len);
+	msg.audio.pcm_len = pcm_len;
+
+	return queue_msg(ctx, &msg);
 }
 
-/*
- * Process media info
- */
 /*
  * Media sub-types (first uint32 of payload)
  */
@@ -382,68 +378,14 @@ long json_get_int(const char *json, const char *key, long fallback)
 }
 
 /*
- * Deliver media info to callback or sync queue
- */
-static int deliver_media(struct carlinkit_ctx *ctx,
-			 struct carlinkit_media_info *info, char *title,
-			 char *artist, char *album)
-{
-	struct carlinkit_msg msg = { 0 };
-	int ret;
-
-	log_debug("media: %s - %s (%u/%u ms)",
-		  info->artist ? info->artist : "?",
-		  info->title ? info->title : "?", info->position_ms,
-		  info->duration_ms);
-
-	carlinkit_media_cb media_cb;
-	void *media_cb_user;
-	bool media_async;
-
-	pthread_mutex_lock(&ctx->state_lock);
-	media_async = ctx->async_mode;
-	media_cb = media_async ? ctx->callbacks.on_media : NULL;
-	media_cb_user = ctx->callbacks.user_data;
-	pthread_mutex_unlock(&ctx->state_lock);
-
-	if (media_cb) {
-		media_cb(ctx, info, media_cb_user);
-		free(title);
-		free(artist);
-		free(album);
-	} else if (!media_async) {
-		msg.type = CARLINKIT_MSG_MEDIA;
-		msg.media.duration_ms = info->duration_ms;
-		msg.media.position_ms = info->position_ms;
-		msg.media.is_playing = info->is_playing;
-		msg.media.title = title;
-		msg.media.artist = artist;
-		msg.media.album = album;
-
-		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
-		if (ret != CARLINKIT_OK) {
-			free(title);
-			free(artist);
-			free(album);
-			return ret;
-		}
-	} else {
-		free(title);
-		free(artist);
-		free(album);
-	}
-
-	return CARLINKIT_OK;
-}
-
-/*
  * Parse JSON media info (sub-type 1)
  */
 static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
 			      size_t len)
 {
-	struct carlinkit_media_info info;
-	char *title, *artist, *album;
+	struct carlinkit_callbacks cb;
+	struct carlinkit_msg msg = { 0 };
+	struct carlinkit_media_info *info = &msg.media;
 	const char *json;
 
 	/* JSON starts after the 4-byte sub-type, must be null-terminated */
@@ -453,20 +395,57 @@ static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
 	}
 	json = (const char *)(data + 4);
 
-	memset(&info, 0, sizeof(info));
+	msg.type = CARLINKIT_MSG_MEDIA;
+	info->title = json_get_string(json, "MediaSongName");
+	info->artist = json_get_string(json, "MediaArtistName");
+	info->album = json_get_string(json, "MediaAlbumName");
+	info->duration_ms = json_get_int(json, "MediaSongDuration", 0);
+	info->position_ms = json_get_int(json, "MediaSongPlayTime", 0);
+	info->is_playing = json_get_int(json, "MediaPlayStatus", 0) != 0;
 
-	title = json_get_string(json, "MediaSongName");
-	artist = json_get_string(json, "MediaArtistName");
-	album = json_get_string(json, "MediaAlbumName");
-	info.duration_ms = json_get_int(json, "MediaSongDuration", 0);
-	info.position_ms = json_get_int(json, "MediaSongPlayTime", 0);
-	info.is_playing = json_get_int(json, "MediaPlayStatus", 0) != 0;
+	log_debug("media: %s - %s (%u/%u ms)",
+		  info->artist ? info->artist : "?",
+		  info->title ? info->title : "?", info->position_ms,
+		  info->duration_ms);
 
-	info.title = title;
-	info.artist = artist;
-	info.album = album;
+	if (!get_callbacks(ctx, &cb))
+		return queue_msg(ctx, &msg);
 
-	return deliver_media(ctx, &info, title, artist, album);
+	if (cb.on_media)
+		cb.on_media(ctx, info, cb.user_data);
+	carlinkit_msg_free(&msg);
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Process album cover (sub-type 3)
+ */
+static int process_album_cover(struct carlinkit_ctx *ctx, const uint8_t *data,
+			       size_t size)
+{
+	struct carlinkit_callbacks cb;
+	struct carlinkit_msg msg = { 0 };
+
+	log_debug("media: album cover (%zu bytes)", size);
+
+	if (size == 0)
+		return CARLINKIT_OK;
+
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_album_cover)
+			cb.on_album_cover(ctx, data, size, cb.user_data);
+		return CARLINKIT_OK;
+	}
+
+	msg.type = CARLINKIT_MSG_ALBUM_COVER;
+	msg.album_cover.data = malloc(size);
+	if (!msg.album_cover.data)
+		return CARLINKIT_ERR_NOMEM;
+	memcpy(msg.album_cover.data, data, size);
+	msg.album_cover.size = size;
+
+	return queue_msg(ctx, &msg);
 }
 
 static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
@@ -485,50 +464,36 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 	switch (subtype) {
 	case MEDIA_SUBTYPE_DATA:
 		return process_media_json(ctx, data, len);
-	case MEDIA_SUBTYPE_COVER: {
-		const uint8_t *cover_data = data + 4;
-		size_t cover_size = len - 4;
-		int ret;
-
-		log_debug("media: album cover (%zu bytes)", cover_size);
-
-		if (cover_size == 0)
-			return CARLINKIT_OK;
-
-		carlinkit_album_cover_cb cover_cb;
-		void *cover_cb_user;
-		bool cover_async;
-
-		pthread_mutex_lock(&ctx->state_lock);
-		cover_async = ctx->async_mode;
-		cover_cb = cover_async ? ctx->callbacks.on_album_cover : NULL;
-		cover_cb_user = ctx->callbacks.user_data;
-		pthread_mutex_unlock(&ctx->state_lock);
-
-		if (cover_cb) {
-			cover_cb(ctx, cover_data, cover_size, cover_cb_user);
-		} else if (!cover_async) {
-			struct carlinkit_msg msg = { 0 };
-
-			msg.type = CARLINKIT_MSG_ALBUM_COVER;
-			msg.album_cover.data = malloc(cover_size);
-			if (!msg.album_cover.data)
-				return CARLINKIT_ERR_NOMEM;
-			memcpy(msg.album_cover.data, cover_data, cover_size);
-			msg.album_cover.size = cover_size;
-
-			ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
-			if (ret != CARLINKIT_OK) {
-				free(msg.album_cover.data);
-				return ret;
-			}
-		}
-		return CARLINKIT_OK;
-	}
+	case MEDIA_SUBTYPE_COVER:
+		return process_album_cover(ctx, data + 4, len - 4);
 	default:
 		log_debug("media: unknown sub-type %u", subtype);
 		return CARLINKIT_OK;
 	}
+}
+
+/*
+ * Record the connected phone type and deliver it to the application
+ */
+static void set_phone_type(struct carlinkit_ctx *ctx,
+			   enum carlinkit_phone_type type)
+{
+	struct carlinkit_callbacks cb;
+	struct carlinkit_msg msg = { 0 };
+
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->phone_type = type;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_phone)
+			cb.on_phone(ctx, type, cb.user_data);
+		return;
+	}
+
+	msg.type = CARLINKIT_MSG_PHONE;
+	msg.phone = type;
+	queue_msg(ctx, &msg);
 }
 
 /*
@@ -538,7 +503,6 @@ static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
 			      size_t len)
 {
 	enum carlinkit_phone_type type;
-	struct carlinkit_msg msg = { 0 };
 	uint32_t phone_type_raw;
 
 	if (len < sizeof(uint32_t)) {
@@ -564,24 +528,7 @@ static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
 		break;
 	}
 
-	carlinkit_phone_cb phone_cb;
-	void *phone_cb_user;
-	bool phone_async;
-
-	pthread_mutex_lock(&ctx->state_lock);
-	ctx->phone_type = type;
-	phone_async = ctx->async_mode;
-	phone_cb = phone_async ? ctx->callbacks.on_phone : NULL;
-	phone_cb_user = ctx->callbacks.user_data;
-	pthread_mutex_unlock(&ctx->state_lock);
-
-	if (phone_cb) {
-		phone_cb(ctx, type, phone_cb_user);
-	} else if (!phone_async) {
-		msg.type = CARLINKIT_MSG_PHONE;
-		msg.phone = type;
-		carlinkit_queue_push(&ctx->msg_queue, &msg);
-	}
+	set_phone_type(ctx, type);
 
 	return CARLINKIT_OK;
 }
@@ -592,8 +539,9 @@ static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
 static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
 			   size_t len)
 {
-	uint32_t value;
+	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
+	uint32_t value;
 
 	if (len < sizeof(uint32_t)) {
 		log_warn("command packet too short");
@@ -605,25 +553,17 @@ static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 	log_debug("command: %u", value);
 
-	if (value == CARLINKIT_CMD_REQUEST_HOST_UI) {
-		carlinkit_request_host_ui_cb host_cb;
-		void *host_cb_user;
-		bool host_async;
+	if (value != CARLINKIT_CMD_REQUEST_HOST_UI)
+		return CARLINKIT_OK;
 
-		log_info("request host UI (back to car)");
+	log_info("request host UI (back to car)");
 
-		pthread_mutex_lock(&ctx->state_lock);
-		host_async = ctx->async_mode;
-		host_cb = host_async ? ctx->callbacks.on_request_host_ui : NULL;
-		host_cb_user = ctx->callbacks.user_data;
-		pthread_mutex_unlock(&ctx->state_lock);
-
-		if (host_cb) {
-			host_cb(ctx, host_cb_user);
-		} else if (!host_async) {
-			msg.type = CARLINKIT_MSG_REQUEST_HOST_UI;
-			carlinkit_queue_push(&ctx->msg_queue, &msg);
-		}
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_request_host_ui)
+			cb.on_request_host_ui(ctx, cb.user_data);
+	} else {
+		msg.type = CARLINKIT_MSG_REQUEST_HOST_UI;
+		queue_msg(ctx, &msg);
 	}
 
 	return CARLINKIT_OK;
@@ -654,60 +594,38 @@ static void cache_dongle_info(struct carlinkit_ctx *ctx, char **field,
 }
 
 /*
- * Helper to free a dongle_info snapshot
- */
-static void free_dongle_info_snapshot(struct carlinkit_dongle_info *info)
-{
-	free((void *)info->firmware_version);
-	free((void *)info->manufacturer);
-	free((void *)info->bt_address);
-	free((void *)info->bt_name);
-	free((void *)info->wifi_name);
-}
-
-/*
  * Deliver dongle info snapshot to the application.
  * Called once after all info fields for a given wire message have been cached.
  */
 static void deliver_dongle_info(struct carlinkit_ctx *ctx)
 {
-	struct carlinkit_dongle_info info;
+	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
-	carlinkit_dongle_info_cb info_cb;
-	void *info_cb_user;
-	bool info_async;
+	struct carlinkit_dongle_info *info = &msg.dongle_info;
+
+	msg.type = CARLINKIT_MSG_DONGLE_INFO;
 
 	pthread_mutex_lock(&ctx->state_lock);
-	info.firmware_version = ctx->dongle_firmware_version ?
-					strdup(ctx->dongle_firmware_version) :
-					NULL;
-	info.manufacturer = ctx->dongle_manufacturer ?
-				    strdup(ctx->dongle_manufacturer) :
-				    NULL;
-	info.bt_address =
-		ctx->dongle_bt_address ? strdup(ctx->dongle_bt_address) : NULL;
-	info.bt_name = ctx->dongle_bt_name ? strdup(ctx->dongle_bt_name) : NULL;
-	info.wifi_name =
-		ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) : NULL;
-	info_async = ctx->async_mode;
-	info_cb = info_async ? ctx->callbacks.on_dongle_info : NULL;
-	info_cb_user = ctx->callbacks.user_data;
+	if (ctx->dongle_firmware_version)
+		info->firmware_version = strdup(ctx->dongle_firmware_version);
+	if (ctx->dongle_manufacturer)
+		info->manufacturer = strdup(ctx->dongle_manufacturer);
+	if (ctx->dongle_bt_address)
+		info->bt_address = strdup(ctx->dongle_bt_address);
+	if (ctx->dongle_bt_name)
+		info->bt_name = strdup(ctx->dongle_bt_name);
+	if (ctx->dongle_wifi_name)
+		info->wifi_name = strdup(ctx->dongle_wifi_name);
 	pthread_mutex_unlock(&ctx->state_lock);
 
-	if (info_cb) {
-		info_cb(ctx, &info, info_cb_user);
-		free_dongle_info_snapshot(&info);
-	} else if (!info_async) {
-		int ret;
-
-		msg.type = CARLINKIT_MSG_DONGLE_INFO;
-		msg.dongle_info = info;
-		ret = carlinkit_queue_push(&ctx->msg_queue, &msg);
-		if (ret != CARLINKIT_OK)
-			free_dongle_info_snapshot(&info);
-	} else {
-		free_dongle_info_snapshot(&info);
+	if (!get_callbacks(ctx, &cb)) {
+		queue_msg(ctx, &msg);
+		return;
 	}
+
+	if (cb.on_dongle_info)
+		cb.on_dongle_info(ctx, info, cb.user_data);
+	carlinkit_msg_free(&msg);
 }
 
 /*
@@ -730,30 +648,10 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 	case CARLINKIT_WIRE_MEDIA:
 		return process_media(ctx, payload, len);
 
-	case CARLINKIT_WIRE_UNPLUGGED: {
-		carlinkit_phone_cb unplug_cb;
-		void *unplug_cb_user;
-		bool unplug_async;
-
+	case CARLINKIT_WIRE_UNPLUGGED:
 		log_info("phone unplugged");
-		/* Notify application that phone was unplugged */
-		pthread_mutex_lock(&ctx->state_lock);
-		ctx->phone_type = CARLINKIT_PHONE_NONE;
-		unplug_async = ctx->async_mode;
-		unplug_cb = unplug_async ? ctx->callbacks.on_phone : NULL;
-		unplug_cb_user = ctx->callbacks.user_data;
-		pthread_mutex_unlock(&ctx->state_lock);
-
-		if (unplug_cb) {
-			unplug_cb(ctx, CARLINKIT_PHONE_NONE, unplug_cb_user);
-		} else if (!unplug_async) {
-			struct carlinkit_msg msg = { 0 };
-			msg.type = CARLINKIT_MSG_PHONE;
-			msg.phone = CARLINKIT_PHONE_NONE;
-			carlinkit_queue_push(&ctx->msg_queue, &msg);
-		}
+		set_phone_type(ctx, CARLINKIT_PHONE_NONE);
 		break;
-	}
 
 	case CARLINKIT_WIRE_PLUGGED:
 		return process_phone_type(ctx, payload, len);

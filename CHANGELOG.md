@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+### Improvements
+
+- Deliver all message types through shared helpers and remove unused internal functions
+- Add tests for message delivery through callbacks
+
 ## 0.7.0
 
 ### Improvements

@@ -753,6 +753,263 @@ static void test_dispatch_unknown_type(void)
 	PASS();
 }
 
+/* --- Callback delivery tests --- */
+
+/* What the callbacks received */
+static struct {
+	int count;
+	size_t len;
+	uint8_t first_byte;
+	struct carlinkit_audio_info audio;
+	enum carlinkit_audio_command audio_cmd;
+	enum carlinkit_audio_channel audio_channel;
+	enum carlinkit_phone_type phone;
+	char text[32];
+	uint32_t duration_ms;
+	void *user;
+} seen;
+
+static void see(void *user)
+{
+	seen.count++;
+	seen.user = user;
+}
+
+static void see_data(const uint8_t *data, size_t len, void *user)
+{
+	see(user);
+	seen.first_byte = data[0];
+	seen.len = len;
+}
+
+static void on_video(struct carlinkit_ctx *ctx, const uint8_t *data, size_t len,
+		     uint8_t nal_type, void *user)
+{
+	see_data(data, len, user);
+}
+
+static void on_audio(struct carlinkit_ctx *ctx,
+		     const struct carlinkit_audio_info *info,
+		     const uint8_t *data, size_t len, void *user)
+{
+	see_data(data, len, user);
+	seen.audio = *info;
+}
+
+static void on_audio_command(struct carlinkit_ctx *ctx,
+			     enum carlinkit_audio_command command,
+			     enum carlinkit_audio_channel channel, void *user)
+{
+	see(user);
+	seen.audio_cmd = command;
+	seen.audio_channel = channel;
+}
+
+static void on_media(struct carlinkit_ctx *ctx,
+		     const struct carlinkit_media_info *info, void *user)
+{
+	see(user);
+	snprintf(seen.text, sizeof(seen.text), "%s", info->title);
+	seen.duration_ms = info->duration_ms;
+}
+
+static void on_album_cover(struct carlinkit_ctx *ctx, const uint8_t *data,
+			   size_t size, void *user)
+{
+	see_data(data, size, user);
+}
+
+static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
+		     void *user)
+{
+	see(user);
+	seen.phone = type;
+}
+
+static void on_request_host_ui(struct carlinkit_ctx *ctx, void *user)
+{
+	see(user);
+}
+
+static void on_dongle_info(struct carlinkit_ctx *ctx,
+			   const struct carlinkit_dongle_info *info, void *user)
+{
+	see(user);
+	snprintf(seen.text, sizeof(seen.text), "%s", info->firmware_version);
+}
+
+static const struct carlinkit_callbacks all_callbacks = {
+	.on_video = on_video,
+	.on_audio = on_audio,
+	.on_audio_command = on_audio_command,
+	.on_media = on_media,
+	.on_album_cover = on_album_cover,
+	.on_phone = on_phone,
+	.on_request_host_ui = on_request_host_ui,
+	.on_dongle_info = on_dongle_info,
+	.user_data = &seen,
+};
+
+static int dispatch(struct carlinkit_ctx *ctx, uint32_t type, const void *data,
+		    size_t len)
+{
+	struct carlinkit_header hdr;
+
+	memset(&seen, 0, sizeof(seen));
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, type);
+	carlinkit_set_length(&hdr, len);
+
+	return carlinkit_process_message(ctx, &hdr, data);
+}
+
+/* A MEDIA message with title "Song" */
+static const uint8_t media_payload[] =
+	"\x01\0\0\0{\"MediaSongName\":\"Song\",\"MediaSongDuration\":1000}";
+static const uint8_t cover_payload[] = { 3, 0, 0, 0, 0x89, 'P', 'N', 'G' };
+static const uint8_t plugged_payload[] = { CARLINKIT_PHONE_WIRE_AA, 0, 0, 0 };
+static const uint8_t host_ui_payload[] = { CARLINKIT_CMD_REQUEST_HOST_UI, 0, 0,
+					   0 };
+
+static void test_callback_streams(void)
+{
+	struct carlinkit_ctx *ctx;
+	uint8_t *payload;
+	size_t len;
+
+	TEST(callback_streams);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+	ctx->async_mode = true;
+	ctx->callbacks = all_callbacks;
+
+	payload = make_video_payload(100, &len);
+	ASSERT_EQ(dispatch(ctx, CARLINKIT_WIRE_VIDEO, payload, len),
+		  CARLINKIT_OK);
+	free(payload);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.len, 100);
+	ASSERT_EQ(seen.first_byte, 0xAB);
+	ASSERT_TRUE(seen.user == &seen);
+
+	payload = make_audio_payload(5, CARLINKIT_AUDIO_WIRE_SIRI, 64, &len);
+	ASSERT_EQ(dispatch(ctx, CARLINKIT_WIRE_AUDIO, payload, len),
+		  CARLINKIT_OK);
+	free(payload);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.len, 64);
+	ASSERT_EQ(seen.first_byte, 0xCD);
+	ASSERT_EQ(seen.audio.sample_rate, 16000);
+	ASSERT_EQ(seen.audio.channel, CARLINKIT_AUDIO_SIRI);
+
+	payload = make_audio_cmd_payload(4, CARLINKIT_AUDIO_WIRE_NAV,
+					 CARLINKIT_AUDIO_NAVI_START, &len);
+	ASSERT_EQ(dispatch(ctx, CARLINKIT_WIRE_AUDIO, payload, len),
+		  CARLINKIT_OK);
+	free(payload);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.audio_cmd, CARLINKIT_AUDIO_NAVI_START);
+	ASSERT_EQ(seen.audio_channel, CARLINKIT_AUDIO_NAVIGATION);
+
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_callback_events(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(callback_events);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+	ctx->async_mode = true;
+	ctx->callbacks = all_callbacks;
+
+	dispatch(ctx, CARLINKIT_WIRE_MEDIA, media_payload,
+		 sizeof(media_payload));
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_STR_EQ(seen.text, "Song");
+	ASSERT_EQ(seen.duration_ms, 1000);
+
+	dispatch(ctx, CARLINKIT_WIRE_MEDIA, cover_payload,
+		 sizeof(cover_payload));
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.len, 4);
+	ASSERT_EQ(seen.first_byte, 0x89);
+
+	dispatch(ctx, CARLINKIT_WIRE_PLUGGED, plugged_payload,
+		 sizeof(plugged_payload));
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.phone, CARLINKIT_PHONE_ANDROID_AUTO);
+	ASSERT_EQ(ctx->phone_type, CARLINKIT_PHONE_ANDROID_AUTO);
+
+	dispatch(ctx, CARLINKIT_WIRE_UNPLUGGED, NULL, 0);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.phone, CARLINKIT_PHONE_NONE);
+	ASSERT_EQ(ctx->phone_type, CARLINKIT_PHONE_NONE);
+
+	dispatch(ctx, CARLINKIT_WIRE_COMMAND, host_ui_payload,
+		 sizeof(host_ui_payload));
+	ASSERT_EQ(seen.count, 1);
+
+	dispatch(ctx, CARLINKIT_WIRE_SOFTWARE_VERSION, "2.0.1", 5);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_STR_EQ(seen.text, "2.0.1");
+	ASSERT_TRUE(seen.user == &seen);
+
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+	free_test_ctx(ctx);
+	PASS();
+}
+
+/*
+ * Without a callback, async mode drops the message.  Callbacks left over from
+ * an earlier async session are not used in sync mode.
+ */
+static void test_callback_unused(void)
+{
+	static const struct {
+		uint32_t type;
+		const void *data;
+		size_t len;
+	} msgs[] = {
+		{ CARLINKIT_WIRE_MEDIA, media_payload, sizeof(media_payload) },
+		{ CARLINKIT_WIRE_MEDIA, cover_payload, sizeof(cover_payload) },
+		{ CARLINKIT_WIRE_PLUGGED, plugged_payload,
+		  sizeof(plugged_payload) },
+		{ CARLINKIT_WIRE_UNPLUGGED, NULL, 0 },
+		{ CARLINKIT_WIRE_COMMAND, host_ui_payload,
+		  sizeof(host_ui_payload) },
+		{ CARLINKIT_WIRE_SOFTWARE_VERSION, "2.0.1", 5 },
+	};
+	struct carlinkit_ctx *ctx;
+	size_t i;
+
+	TEST(callback_unused);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ctx->async_mode = true;
+	for (i = 0; i < ARRAY_SIZE(msgs); i++) {
+		ASSERT_EQ(
+			dispatch(ctx, msgs[i].type, msgs[i].data, msgs[i].len),
+			CARLINKIT_OK);
+		ASSERT_EQ(ctx->msg_queue.count, 0);
+	}
+
+	ctx->async_mode = false;
+	ctx->callbacks = all_callbacks;
+	for (i = 0; i < ARRAY_SIZE(msgs); i++) {
+		dispatch(ctx, msgs[i].type, msgs[i].data, msgs[i].len);
+		ASSERT_EQ(seen.count, 0);
+		ASSERT_EQ(ctx->msg_queue.count, i + 1);
+	}
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 void test_process(void)
 {
 	/* Video */
@@ -779,4 +1036,9 @@ void test_process(void)
 	test_dispatch_dongle_info();
 	test_dispatch_album_cover();
 	test_dispatch_unknown_type();
+
+	/* Callback delivery */
+	test_callback_streams();
+	test_callback_events();
+	test_callback_unused();
 }
