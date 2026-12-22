@@ -19,6 +19,8 @@ int test_pass;
 int test_fail;
 int test_total;
 
+extern void test_framing(void);
+
 static atomic_bool sending;
 static int hotplug_calls;
 static bool hotplug_connected;
@@ -190,6 +192,7 @@ int main(void)
 	RUN_SUITE("Hotplug", test_hotplug_device_present);
 	test_hotplug_unregister_in_callback();
 	RUN_SUITE("Connection", test_send_during_disconnect);
+	RUN_SUITE("Framing", test_framing);
 
 	TEST_SUMMARY();
 

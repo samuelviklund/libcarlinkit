@@ -357,7 +357,7 @@ static int map_libusb_error(int err)
 int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 		       int timeout_ms)
 {
-	int transferred;
+	int transferred = 0;
 	int ret;
 
 	if (!usb || !usb->handle || !data)
@@ -366,6 +366,10 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_in, data,
 				   (int)MIN(len, (size_t)INT_MAX), &transferred,
 				   timeout_ms);
+
+	/* A transfer that times out may still have received data */
+	if (ret == LIBUSB_ERROR_TIMEOUT && transferred > 0)
+		return transferred;
 
 	if (ret < 0) {
 		if (ret != LIBUSB_ERROR_TIMEOUT) {

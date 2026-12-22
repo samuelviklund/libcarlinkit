@@ -20,6 +20,7 @@ target_link_libraries(carlinkit_tests PRIVATE carlinkit_testlib)
 # Lifecycle tests run against a fake libusb, so they need their own executable
 add_executable(carlinkit_lifecycle_tests
     test_lifecycle.c
+    test_framing.c
     fake_usb.c
 )
 target_link_libraries(carlinkit_lifecycle_tests PRIVATE carlinkit_testlib)

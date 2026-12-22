@@ -6,6 +6,14 @@
 #ifndef CARLINKIT_FAKE_USB_H
 #define CARLINKIT_FAKE_USB_H
 
+#include <stddef.h>
+
+/*
+ * Queue one device-side IN transfer, which becomes available delay_ms after
+ * the previous one was read.  Opening a device discards queued transfers.
+ */
+void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms);
+
 /* Number of times a handle was closed while in use, or used after close */
 int fake_usb_handle_misuse(void);
 

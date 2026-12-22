@@ -812,13 +812,27 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 }
 
 /*
+ * Give up on a message when its payload stops arriving for this long
+ */
+#define PAYLOAD_STALL_MS 2000
+
+/*
+ * Give up on the connection after skipping this much data without finding a
+ * valid header
+ */
+#define RESYNC_MAX_BYTES (1024 * 1024)
+
+/*
  * Buffered reader - reads USB data into a large buffer to avoid
- * LIBUSB_ERROR_OVERFLOW when the device sends header+payload in
+ * LIBUSB_ERROR_OVERFLOW when the device sends more than the caller needs in
  * a single USB transfer.
+ *
+ * Every read requests CARLINKIT_USB_BUFFER_SIZE bytes, because a request that
+ * is not a multiple of the USB packet size can overflow.  The buffer is twice
+ * that size, so a full request always fits behind a partial header.
  */
 struct read_buffer {
 	uint8_t *data;
-	size_t size;
 	size_t len; /* bytes in buffer */
 	size_t pos; /* current read position */
 };
@@ -837,6 +851,7 @@ static void read_buf_compact(struct read_buffer *rb)
 
 /*
  * Fill the read buffer from USB until at least 'need' bytes are available.
+ * 'need' must not exceed CARLINKIT_USB_BUFFER_SIZE.
  * Returns 0 on success, negative error code on failure.
  */
 static int read_buf_fill(struct read_buffer *rb, struct carlinkit_ctx *ctx,
@@ -847,14 +862,8 @@ static int read_buf_fill(struct read_buffer *rb, struct carlinkit_ctx *ctx,
 	while (rb->len - rb->pos < need) {
 		read_buf_compact(rb);
 
-		if (rb->size - rb->len == 0) {
-			log_error("read buffer full (%zu bytes), need %zu",
-				  rb->size, need);
-			return CARLINKIT_ERR_NOMEM;
-		}
-
 		ret = carlinkit_usb_read(&ctx->usb, rb->data + rb->len,
-					 rb->size - rb->len,
+					 CARLINKIT_USB_BUFFER_SIZE,
 					 ctx->config.timeouts.usb_read_ms);
 		if (ret < 0)
 			return ret;
@@ -866,17 +875,66 @@ static int read_buf_fill(struct read_buffer *rb, struct carlinkit_ctx *ctx,
 }
 
 /*
- * Consume 'len' bytes from the read buffer into 'dest'.
+ * Skip at least one byte, up to the next magic value or to the end of what
+ * could be the start of one.  Returns the number of bytes skipped.
  */
-static void read_buf_consume(struct read_buffer *rb, void *dest, size_t len)
+static size_t read_buf_resync(struct read_buffer *rb)
 {
-	memcpy(dest, rb->data + rb->pos, len);
-	rb->pos += len;
+	size_t start = rb->pos;
+
+	do {
+		rb->pos++;
+	} while (rb->len - rb->pos >= sizeof(uint32_t) &&
+		 !carlinkit_magic_valid((
+			 const struct carlinkit_header *)(rb->data + rb->pos)));
+
+	return rb->pos - start;
 }
 
-static void read_buf_skip(struct read_buffer *rb, size_t len)
+/*
+ * Read a message payload.  Short stalls are waited out: abandoning a payload
+ * leaves the rest of it in the stream, to be misread as headers.
+ */
+static int read_payload(struct read_buffer *rb, struct carlinkit_ctx *ctx,
+			uint8_t *dest, size_t len)
 {
-	rb->pos += len;
+	uint64_t last_data_ms = carlinkit_get_time_ms();
+	size_t n;
+	int ret;
+
+	while (len > 0) {
+		ret = read_buf_fill(rb, ctx, 1);
+		if (ret == CARLINKIT_ERR_TIMEOUT) {
+			if (!atomic_load(&ctx->reader_running))
+				return CARLINKIT_ERR_INTERRUPTED;
+			if (carlinkit_get_time_ms() - last_data_ms <
+			    PAYLOAD_STALL_MS)
+				continue;
+		}
+		if (ret < 0)
+			return ret;
+
+		n = MIN(rb->len - rb->pos, len);
+		memcpy(dest, rb->data + rb->pos, n);
+		rb->pos += n;
+		dest += n;
+		len -= n;
+		last_data_ms = carlinkit_get_time_ms();
+	}
+
+	return CARLINKIT_OK;
+}
+
+/*
+ * Check that a header is plausible.  An oversized length means the header is
+ * corrupt, so it is not used to decide how much to skip.
+ */
+static bool header_valid(const struct carlinkit_header *hdr)
+{
+	return carlinkit_magic_valid(hdr) &&
+	       carlinkit_get_type(hdr) ==
+		       (carlinkit_get_type_check(hdr) ^ 0xFFFFFFFF) &&
+	       carlinkit_get_length(hdr) <= CARLINKIT_MAX_PAYLOAD_SIZE;
 }
 
 /*
@@ -892,12 +950,12 @@ void *carlinkit_reader_thread(void *arg)
 	uint32_t msg_len;
 	struct pollfd fds[1];
 	int consecutive_errors = 0;
+	size_t skipped = 0; /* bytes skipped since sync was lost */
 	int ret;
 
 	log_info("reader thread started");
 
-	rb.size = CARLINKIT_USB_BUFFER_SIZE;
-	rb.data = malloc(rb.size);
+	rb.data = malloc(2 * CARLINKIT_USB_BUFFER_SIZE);
 	if (!rb.data) {
 		log_error("failed to allocate read buffer");
 		return NULL;
@@ -944,84 +1002,44 @@ void *carlinkit_reader_thread(void *arg)
 			continue;
 		}
 
-		/* Parse header from buffer */
-		read_buf_consume(&rb, &hdr, sizeof(hdr));
+		consecutive_errors = 0;
 
-		/* Validate magic - on mismatch, scan forward one byte at a
-		 * time to resync rather than discarding a full header of
-		 * data which would never realign if we're mid-stream. */
-		if (!carlinkit_magic_valid(&hdr)) {
-			log_error("invalid magic: 0x%08x",
-				  carlinkit_get_magic(&hdr));
-			carlinkit_stats_protocol_error(&ctx->stats);
-			consecutive_errors++;
-			if (consecutive_errors >= 10) {
-				log_error("too many consecutive errors");
+		/* Only consume the header once it is known to be valid */
+		memcpy(&hdr, rb.data + rb.pos, sizeof(hdr));
+		if (!header_valid(&hdr)) {
+			if (skipped == 0) {
+				log_error("invalid header: magic=0x%08x "
+					  "type=0x%08x len=%u, resyncing",
+					  carlinkit_get_magic(&hdr),
+					  carlinkit_get_type(&hdr),
+					  carlinkit_get_length(&hdr));
+				carlinkit_stats_protocol_error(&ctx->stats);
+			}
+
+			skipped += read_buf_resync(&rb);
+			if (skipped > RESYNC_MAX_BYTES) {
+				log_error("no valid header in %zu bytes",
+					  skipped);
 				carlinkit_handle_disconnect(
 					ctx, CARLINKIT_DISCONNECT_USB_ERROR);
 				break;
 			}
-
-			/* Put back all but the first byte so the next
-			 * iteration re-reads starting one byte later */
-			rb.pos -= sizeof(hdr) - 1;
 			continue;
 		}
+		rb.pos += sizeof(hdr);
 
-		/* Validate type checksum */
-		if (carlinkit_get_type(&hdr) !=
-		    (carlinkit_get_type_check(&hdr) ^ 0xFFFFFFFF)) {
-			log_error("type check mismatch: type=0x%08x "
-				  "check=0x%08x",
-				  carlinkit_get_type(&hdr),
-				  carlinkit_get_type_check(&hdr));
-			carlinkit_stats_protocol_error(&ctx->stats);
-			consecutive_errors++;
-			if (consecutive_errors >= 10) {
-				log_error("too many consecutive errors");
-				carlinkit_handle_disconnect(
-					ctx, CARLINKIT_DISCONNECT_USB_ERROR);
-				break;
-			}
-			continue;
+		if (skipped > 0) {
+			log_warn("resynced after skipping %zu bytes", skipped);
+			skipped = 0;
 		}
 
 		log_trace("recv header: type=0x%02X len=%u",
 			  carlinkit_get_type(&hdr), carlinkit_get_length(&hdr));
 
-		consecutive_errors = 0;
 		msg_len = carlinkit_get_length(&hdr);
 
 		/* Read payload if present */
 		if (msg_len > 0) {
-			size_t buffered, remaining, offset;
-
-			if (msg_len > CARLINKIT_MAX_PAYLOAD_SIZE) {
-				log_error("payload too large: %u bytes",
-					  msg_len);
-				carlinkit_stats_protocol_error(&ctx->stats);
-
-				/* Drain the oversized payload */
-				buffered = rb.len - rb.pos;
-				if (buffered > 0)
-					read_buf_skip(&rb,
-						      MIN(buffered, msg_len));
-				remaining = msg_len - MIN(buffered, msg_len);
-				while (remaining > 0) {
-					size_t n;
-
-					ret = read_buf_fill(
-						&rb, ctx,
-						MIN(remaining, rb.size));
-					if (ret < 0)
-						break;
-					n = MIN(rb.len - rb.pos, remaining);
-					read_buf_skip(&rb, n);
-					remaining -= n;
-				}
-				continue;
-			}
-
 			if (msg_len > payload_size) {
 				free(payload);
 				payload_size = msg_len;
@@ -1032,43 +1050,9 @@ void *carlinkit_reader_thread(void *arg)
 				}
 			}
 
-			/*
-			 * Drain any data already in the read buffer,
-			 * then read the rest directly from USB into
-			 * the payload buffer (avoids overflow for
-			 * large messages like video frames).
-			 */
-			buffered = rb.len - rb.pos;
-			if (buffered > 0) {
-				size_t n = MIN(buffered, msg_len);
-
-				read_buf_consume(&rb, payload, n);
-				offset = n;
-			} else {
-				offset = 0;
-			}
-
-			remaining = msg_len - offset;
-			ret = 0;
-			while (remaining > 0) {
-				/*
-				 * Read via the intermediate buffer to
-				 * avoid USB overflow - the device may
-				 * send more than 'remaining' bytes in
-				 * a single transfer.
-				 */
-				size_t n;
-
-				ret = read_buf_fill(&rb, ctx,
-						    MIN(remaining, rb.size));
-				if (ret < 0)
-					break;
-				n = MIN(rb.len - rb.pos, remaining);
-				read_buf_consume(&rb, payload + offset, n);
-				offset += n;
-				remaining -= n;
-			}
-
+			ret = read_payload(&rb, ctx, payload, msg_len);
+			if (ret == CARLINKIT_ERR_INTERRUPTED)
+				break;
 			if (ret == CARLINKIT_ERR_USB_DISCONNECTED) {
 				log_error("USB disconnected during payload");
 				carlinkit_handle_disconnect(

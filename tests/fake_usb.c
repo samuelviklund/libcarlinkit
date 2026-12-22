@@ -3,9 +3,10 @@
  * Fake libusb with a single Carlinkit dongle
  *
  * Defined in the test executable, so these take the place of the real libusb
- * functions.  Reads always time out and writes always succeed.
+ * functions.  Reads return queued data and writes always succeed.
  */
 
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -16,6 +17,8 @@
 #include "fake_usb.h"
 #include "protocol.h"
 
+#define MAX_CHUNKS  64
+#define PACKET_SIZE 512
 #define MAX_HANDLES 64
 #define WRITE_US    2000
 #define RELEASE_US  10000
@@ -29,6 +32,18 @@ struct libusb_device_handle {
 	atomic_bool open;
 	atomic_int in_use;
 };
+
+struct chunk {
+	unsigned char *data;
+	size_t len;
+	size_t pos;
+	unsigned int delay_ms;
+};
+
+static struct chunk chunks[MAX_CHUNKS];
+static size_t chunk_head;
+static size_t chunk_tail;
+static pthread_mutex_t chunk_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static struct libusb_device device;
 static struct libusb_device_handle handles[MAX_HANDLES];
@@ -61,6 +76,86 @@ int fake_usb_handle_misuse(void)
 int fake_usb_hotplug_count(void)
 {
 	return atomic_load(&hotplug_count);
+}
+
+void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms)
+{
+	struct chunk *chunk;
+
+	pthread_mutex_lock(&chunk_lock);
+	if (chunk_tail == MAX_CHUNKS)
+		abort();
+	chunk = &chunks[chunk_tail];
+	chunk->data = malloc(len);
+	if (!chunk->data)
+		abort();
+	memcpy(chunk->data, data, len);
+	chunk->len = len;
+	chunk->pos = 0;
+	chunk->delay_ms = delay_ms;
+	chunk_tail++;
+	pthread_mutex_unlock(&chunk_lock);
+}
+
+static void discard_reads(void)
+{
+	pthread_mutex_lock(&chunk_lock);
+	while (chunk_head < chunk_tail)
+		free(chunks[chunk_head++].data);
+	chunk_head = 0;
+	chunk_tail = 0;
+	pthread_mutex_unlock(&chunk_lock);
+}
+
+/*
+ * Bulk IN semantics: a request completes on a short packet or when it is full.
+ * Otherwise it waits for more data and may time out with a partial result.  A
+ * packet that does not fit in the rest of the request is an overflow.
+ */
+static int read_chunks(unsigned char *data, size_t length, int *transferred,
+		       unsigned int timeout)
+{
+	unsigned int waited_ms = 0;
+	struct chunk *chunk;
+	size_t done = 0;
+	size_t packet;
+	int ret = 1;
+
+	while (ret > 0) {
+		pthread_mutex_lock(&chunk_lock);
+		chunk = &chunks[chunk_head];
+		if (chunk_head == chunk_tail || chunk->delay_ms > 0) {
+			if (chunk_head != chunk_tail)
+				chunk->delay_ms--;
+			pthread_mutex_unlock(&chunk_lock);
+			if (waited_ms++ >= timeout)
+				ret = LIBUSB_ERROR_TIMEOUT;
+			else
+				usleep(1000);
+			continue;
+		}
+
+		packet = chunk->len - chunk->pos;
+		if (packet > PACKET_SIZE)
+			packet = PACKET_SIZE;
+		if (packet > length - done) {
+			ret = LIBUSB_ERROR_OVERFLOW;
+		} else {
+			memcpy(data + done, chunk->data + chunk->pos, packet);
+			chunk->pos += packet;
+			done += packet;
+			if (packet < PACKET_SIZE || done == length)
+				ret = 0;
+		}
+		if (chunk->pos == chunk->len) {
+			free(chunk->data);
+			chunk_head++;
+		}
+		pthread_mutex_unlock(&chunk_lock);
+	}
+
+	*transferred = (int)done;
+	return ret;
 }
 
 int libusb_init(libusb_context **ctx)
@@ -160,6 +255,7 @@ int libusb_open(libusb_device *dev, libusb_device_handle **handle)
 
 	if (i >= MAX_HANDLES)
 		return LIBUSB_ERROR_NO_MEM;
+	discard_reads();
 	atomic_store(&handles[i].open, true);
 	*handle = &handles[i];
 	return 0;
@@ -208,14 +304,18 @@ int libusb_bulk_transfer(libusb_device_handle *handle, unsigned char endpoint,
 			 unsigned char *data, int length, int *transferred,
 			 unsigned int timeout)
 {
-	bool in = endpoint & LIBUSB_ENDPOINT_IN;
+	int ret = 0;
 
 	atomic_fetch_add(&handle->in_use, 1);
-	usleep(in ? timeout * 1000 : WRITE_US);
+	if (endpoint & LIBUSB_ENDPOINT_IN) {
+		ret = read_chunks(data, (size_t)length, transferred, timeout);
+	} else {
+		usleep(WRITE_US);
+		*transferred = length;
+	}
 	if (!atomic_load(&handle->open))
 		atomic_fetch_add(&misuse, 1);
 	atomic_fetch_sub(&handle->in_use, 1);
 
-	*transferred = in ? 0 : length;
-	return in ? LIBUSB_ERROR_TIMEOUT : 0;
+	return ret;
 }

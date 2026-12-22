@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.5
+
+### Bug Fixes
+
+- Wait up to 2 seconds for the rest of a message instead of dropping it, and usually the connection, after one read timeout
+- Keep data received by a USB read that times out, which lost messages whose size is a multiple of the USB packet size
+- Fix USB overflow errors when the dongle sends a short transfer in the middle of a message
+- Recover from corrupt data by scanning up to 1 MiB for the next valid header instead of disconnecting after 10 bytes
+- Treat a header with an oversized length as corrupt instead of discarding that many bytes of the messages that follow
+
+### Improvements
+
+- Add reader framing tests for stalls, partial transfers and resynchronization
+
 ## 0.5.4
 
 ### Bug Fixes
