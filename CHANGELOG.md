@@ -12,6 +12,14 @@
 - Fix hotplug events being ignored for up to 10 seconds after `carlinkit_connect`; only those caused by its USB reset are hidden now
 - Fix `carlinkit_start` resetting the dongle repeatedly when a phone of an unsupported type is connected
 
+- Fix `carlinkit_get_stats` leaving `fps_average` unset before streaming
+- Clear a stalled USB endpoint instead of reporting the dongle as unplugged
+- Count a failed heartbeat once in `usb_write_errors`
+- Reject unsupported sample rates in `carlinkit_send_audio` instead of sending the audio as 16 kHz
+- Reject box names and icon labels longer than 200 bytes, which could truncate the dongle's configuration
+- Fix overflow of very large touch coordinates
+- Decode JSON escapes in media titles, artists and albums
+
 ### Improvements
 
 - Add tests for hotplug events and unsupported phone types

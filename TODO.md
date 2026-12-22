@@ -92,7 +92,7 @@ Implemented in the working tree: clean build, 87/87 tests pass, exported symbols
 
 ## Backlog / Low
 
-- [ ] `[L4]` Touch coord `x * 10000` can overflow `uint32_t`; compute in 64-bit.
+- [x] `[L4]` Touch coord `x * 10000` can overflow `uint32_t`; compute in 64-bit.
 - [ ] `[L6]` `carlinkit_strerror` errno path assumes GNU `strerror_r` (breaks on
       musl); rarely hit.
 - [ ] `[L7]` `json_get_string`: no internal length bound + substring key match;

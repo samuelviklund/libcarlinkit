@@ -3,6 +3,7 @@
  * libcarlinkit - Reader thread, heartbeat, and message processing
  */
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -284,14 +285,106 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 #define MEDIA_SUBTYPE_COVER 3
 
 /*
+ * Parse four hex digits of an escaped character.  Returns -1 if invalid.
+ */
+static long json_hex4(const char *s)
+{
+	char digits[5] = { 0 };
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		if (!isxdigit((unsigned char)s[i]))
+			return -1;
+		digits[i] = s[i];
+	}
+
+	return strtol(digits, NULL, 16);
+}
+
+static char *put_utf8(char *out, uint32_t c)
+{
+	if (c < 0x80) {
+		*out++ = (char)c;
+	} else if (c < 0x800) {
+		*out++ = (char)(0xC0 | c >> 6);
+		*out++ = (char)(0x80 | (c & 0x3F));
+	} else if (c < 0x10000) {
+		*out++ = (char)(0xE0 | c >> 12);
+		*out++ = (char)(0x80 | (c >> 6 & 0x3F));
+		*out++ = (char)(0x80 | (c & 0x3F));
+	} else {
+		*out++ = (char)(0xF0 | c >> 18);
+		*out++ = (char)(0x80 | (c >> 12 & 0x3F));
+		*out++ = (char)(0x80 | (c >> 6 & 0x3F));
+		*out++ = (char)(0x80 | (c & 0x3F));
+	}
+
+	return out;
+}
+
+/*
+ * Decode the escapes of a JSON string in place, which never makes it longer.
+ * Invalid escapes are left as they are.
+ */
+static void json_unescape(char *str)
+{
+	static const char from[] = "\"\\/bfnrt";
+	static const char to[] = "\"\\/\b\f\n\r\t";
+	const char *in = str;
+	char *out = str;
+	const char *esc;
+	long c, low;
+
+	while (*in) {
+		if (in[0] != '\\' || !in[1]) {
+			*out++ = *in++;
+			continue;
+		}
+
+		esc = strchr(from, in[1]);
+		if (esc) {
+			*out++ = to[esc - from];
+			in += 2;
+			continue;
+		}
+
+		c = in[1] == 'u' ? json_hex4(in + 2) : -1;
+		if (c < 0) {
+			*out++ = *in++;
+			continue;
+		}
+		in += 6;
+
+		/* Characters above U+FFFF are sent as two surrogates */
+		if (c >= 0xD800 && c < 0xDC00 && in[0] == '\\' &&
+		    in[1] == 'u') {
+			low = json_hex4(in + 2);
+			if (low >= 0xDC00 && low < 0xE000) {
+				c = 0x10000 + ((c - 0xD800) << 10) +
+				    (low - 0xDC00);
+				in += 6;
+			}
+		}
+
+		/* NUL would end the string; lone surrogates are not valid */
+		if (c == 0 || (c >= 0xD800 && c < 0xE000))
+			c = 0xFFFD;
+		out = put_utf8(out, (uint32_t)c);
+	}
+
+	*out = '\0';
+}
+
+/*
  * Extract a JSON string value for the given key.
- * Returns a strdup'd string or NULL if not found.
- * Handles optional whitespace after colon and escaped quotes.
+ * Returns an allocated string with escapes decoded, or NULL if not found.
+ * Handles optional whitespace after colon.
  */
 char *json_get_string(const char *json, const char *key)
 {
 	char pattern[128];
 	const char *start, *end;
+	char *value;
 	int len;
 
 	len = snprintf(pattern, sizeof(pattern), "\"%s\":", key);
@@ -336,7 +429,11 @@ char *json_get_string(const char *json, const char *key)
 	if (end == start)
 		return NULL;
 
-	return strndup(start, end - start);
+	value = strndup(start, end - start);
+	if (value)
+		json_unescape(value);
+
+	return value;
 }
 
 /*
@@ -1037,7 +1134,6 @@ void *carlinkit_heartbeat_thread(void *arg)
 			if (ret != CARLINKIT_OK) {
 				log_warn("heartbeat failed: %s",
 					 carlinkit_strerror(ret));
-				carlinkit_stats_usb_write_error(&ctx->stats);
 			} else {
 				log_trace("heartbeat sent");
 			}

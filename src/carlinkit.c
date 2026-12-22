@@ -243,6 +243,11 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 		log_warn("usb_write_ms should be positive");
 
 	if (config->box_name) {
+		if (strlen(config->box_name) > CARLINKIT_MAX_NAME_LEN) {
+			log_error("box_name is longer than %d bytes",
+				  CARLINKIT_MAX_NAME_LEN);
+			return CARLINKIT_ERR_CONFIG;
+		}
 		for (const char *p = config->box_name; *p; p++) {
 			if (*p == '\n' || *p == '\r') {
 				log_error(
@@ -253,6 +258,11 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 	}
 
 	if (config->oem_icon.label) {
+		if (strlen(config->oem_icon.label) > CARLINKIT_MAX_NAME_LEN) {
+			log_error("oem_icon label is longer than %d bytes",
+				  CARLINKIT_MAX_NAME_LEN);
+			return CARLINKIT_ERR_CONFIG;
+		}
 		for (const char *p = config->oem_icon.label; *p; p++) {
 			if (*p == '\n' || *p == '\r') {
 				log_error("oem_icon label contains control "
@@ -1188,8 +1198,6 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 	if (!ctx || !stats)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	now = carlinkit_get_time_ms();
-
 	stats->video_bytes = atomic_load(&ctx->stats.video_bytes);
 	stats->audio_bytes = atomic_load(&ctx->stats.audio_bytes);
 	stats->video_frames = atomic_load(&ctx->stats.video_frames);
@@ -1203,7 +1211,10 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 	pthread_mutex_unlock(&ctx->msg_queue.lock);
 
 	pthread_mutex_lock(&ctx->stats.fps_lock);
+	/* Read under the lock, so a concurrent reset cannot be later */
+	now = carlinkit_get_time_ms();
 	start_time = ctx->stats.start_time_ms;
+	stats->fps_average = 0;
 	stats->fps_current = ctx->stats.fps_current;
 	if (start_time > 0 && now > start_time) {
 		uint64_t elapsed = now - start_time;

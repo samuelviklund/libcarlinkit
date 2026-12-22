@@ -249,6 +249,7 @@ static int reset_and_reopen(struct carlinkit_usb *usb,
 
 	pthread_mutex_lock(&usb->write_lock);
 	usb->handle = handle;
+	usb->read_stalls = 0;
 	atomic_store(&usb->write_broken, false);
 	pthread_mutex_unlock(&usb->write_lock);
 
@@ -358,16 +359,17 @@ static int map_libusb_error(int err)
 	case LIBUSB_ERROR_NO_DEVICE:
 	case LIBUSB_ERROR_NOT_FOUND:
 		return CARLINKIT_ERR_USB_DISCONNECTED;
-	case LIBUSB_ERROR_PIPE:
-		return CARLINKIT_ERR_USB_DISCONNECTED;
 	case LIBUSB_ERROR_BUSY:
 		return CARLINKIT_ERR_BUSY;
+	case LIBUSB_ERROR_PIPE:
 	case LIBUSB_ERROR_IO:
 		return CARLINKIT_ERR_IO;
 	default:
 		return CARLINKIT_ERR_USB;
 	}
 }
+
+#define MAX_READ_STALLS 3
 
 /*
  * Read from USB
@@ -384,6 +386,17 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_in, data,
 				   (int)MIN(len, (size_t)INT_MAX), &transferred,
 				   timeout_ms);
+
+	/* The dongle halted the endpoint: resume, unless it keeps doing so */
+	if (ret == LIBUSB_ERROR_PIPE && usb->read_stalls < MAX_READ_STALLS) {
+		usb->read_stalls++;
+		log_warn("read endpoint stalled, clearing");
+		if (libusb_clear_halt(usb->handle, usb->ep_in) == 0)
+			return transferred > 0 ? transferred :
+						 CARLINKIT_ERR_TIMEOUT;
+	}
+	if (ret == 0)
+		usb->read_stalls = 0;
 
 	/* A transfer that times out may still have received data */
 	if (ret == LIBUSB_ERROR_TIMEOUT && transferred > 0)
@@ -427,8 +440,14 @@ int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 				   (int)MIN(len, (size_t)INT_MAX), &transferred,
 				   timeout_ms);
 
-	if ((ret == 0 || ret == LIBUSB_ERROR_TIMEOUT) && transferred > 0 &&
-	    (size_t)transferred < len) {
+	if (ret == LIBUSB_ERROR_PIPE) {
+		log_warn("write endpoint stalled, clearing");
+		libusb_clear_halt(usb->handle, usb->ep_out);
+	}
+
+	if ((ret == 0 || ret == LIBUSB_ERROR_TIMEOUT ||
+	     ret == LIBUSB_ERROR_PIPE) &&
+	    transferred > 0 && (size_t)transferred < len) {
 		log_error("partial write: %d/%zu", transferred, len);
 		atomic_store(&usb->write_broken, true);
 		return CARLINKIT_ERR_IO;

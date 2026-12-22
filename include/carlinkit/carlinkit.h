@@ -530,7 +530,8 @@ CARLINKIT_API int carlinkit_request_siri(struct carlinkit_ctx *ctx);
 CARLINKIT_API int carlinkit_disconnect_phone(struct carlinkit_ctx *ctx);
 
 /*
- * Microphone input
+ * Microphone input: 16-bit PCM, mono at 8000, 16000 or 24000 Hz, or stereo at
+ * 44100 or 48000 Hz.  Other rates return CARLINKIT_ERR_INVALID_PARAM.
  */
 CARLINKIT_API int carlinkit_send_audio(struct carlinkit_ctx *ctx,
 				       const uint8_t *pcm_data, size_t pcm_len,

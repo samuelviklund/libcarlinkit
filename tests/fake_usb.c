@@ -50,6 +50,8 @@ static struct libusb_device_handle handles[MAX_HANDLES];
 static atomic_int handle_count;
 static atomic_bool unplugged;
 static atomic_bool break_next_write;
+static atomic_int read_stalls;
+static atomic_bool halted;
 static atomic_int drop_ms; /* set until the next reset */
 static atomic_int gone_ms; /* set from the reset until the failed open */
 static _Atomic uint64_t gone_until;
@@ -88,6 +90,11 @@ void fake_usb_drop_after_reset(int ms)
 void fake_usb_break_next_write(void)
 {
 	atomic_store(&break_next_write, true);
+}
+
+void fake_usb_stall_reads(int count)
+{
+	atomic_store(&read_stalls, count);
 }
 
 int fake_usb_open_count(void)
@@ -317,6 +324,7 @@ int libusb_open(libusb_device *dev, libusb_device_handle **handle)
 	discard_reads();
 	atomic_store(&unplugged, false);
 	atomic_store(&break_next_write, false);
+	atomic_store(&read_stalls, 0);
 	atomic_store(&handles[i].open, true);
 	*handle = &handles[i];
 	return 0;
@@ -359,6 +367,7 @@ int libusb_release_interface(libusb_device_handle *handle, int iface)
 
 int libusb_clear_halt(libusb_device_handle *handle, unsigned char endpoint)
 {
+	atomic_store(&halted, false);
 	return 0;
 }
 
@@ -372,7 +381,15 @@ int libusb_bulk_transfer(libusb_device_handle *handle, unsigned char endpoint,
 	if (atomic_load(&unplugged)) {
 		ret = LIBUSB_ERROR_NO_DEVICE;
 	} else if (endpoint & LIBUSB_ENDPOINT_IN) {
-		ret = read_chunks(data, (size_t)length, transferred, timeout);
+		if (atomic_load(&read_stalls) > 0) {
+			atomic_fetch_sub(&read_stalls, 1);
+			atomic_store(&halted, true);
+		}
+		if (atomic_load(&halted))
+			ret = LIBUSB_ERROR_PIPE;
+		else
+			ret = read_chunks(data, (size_t)length, transferred,
+					  timeout);
 	} else {
 		usleep(WRITE_US);
 		*transferred = length;

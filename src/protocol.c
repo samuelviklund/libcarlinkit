@@ -451,13 +451,22 @@ int carlinkit_send_command(struct carlinkit_ctx *ctx, uint32_t command)
 }
 
 /*
+ * Convert a display coordinate to the 0-10000 range of the dongle
+ */
+uint32_t normalize_coord(uint32_t coord, uint32_t display_dim)
+{
+	uint64_t norm = (uint64_t)coord * 10000 / display_dim;
+
+	return (uint32_t)MIN(norm, 10000);
+}
+
+/*
  * Send touch event
  */
 int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x, uint32_t y,
 			 enum carlinkit_touch_action action)
 {
 	struct carlinkit_touch_payload touch;
-	uint32_t norm_x, norm_y;
 
 	if (!ctx)
 		return CARLINKIT_ERR_INVALID_PARAM;
@@ -465,19 +474,9 @@ int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x, uint32_t y,
 	if (carlinkit_get_state(ctx) < CARLINKIT_STATE_CONNECTED)
 		return CARLINKIT_ERR_NOT_CONNECTED;
 
-	/* Normalize coordinates to 0-10000 range */
-	norm_x = (x * 10000) / ctx->config.display.width;
-	norm_y = (y * 10000) / ctx->config.display.height;
-
-	/* Clamp to valid range */
-	if (norm_x > 10000)
-		norm_x = 10000;
-	if (norm_y > 10000)
-		norm_y = 10000;
-
 	touch.action = htole32(action);
-	touch.x = htole32(norm_x);
-	touch.y = htole32(norm_y);
+	touch.x = htole32(normalize_coord(x, ctx->config.display.width));
+	touch.y = htole32(normalize_coord(y, ctx->config.display.height));
 	touch.flags = htole32(0);
 
 	return carlinkit_send_message(ctx, CARLINKIT_WIRE_TOUCH,
@@ -514,19 +513,12 @@ int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 
 	pts = (struct carlinkit_multitouch_point *)(buf + sizeof(*hdr));
 	for (i = 0; i < count; i++) {
-		uint32_t norm_x, norm_y;
-
-		norm_x = (points[i].x * 10000) / ctx->config.display.width;
-		norm_y = (points[i].y * 10000) / ctx->config.display.height;
-		if (norm_x > 10000)
-			norm_x = 10000;
-		if (norm_y > 10000)
-			norm_y = 10000;
-
 		pts[i].id = htole32(points[i].id);
 		pts[i].action = htole32(points[i].action);
-		pts[i].x = htole32(norm_x);
-		pts[i].y = htole32(norm_y);
+		pts[i].x = htole32(normalize_coord(points[i].x,
+						   ctx->config.display.width));
+		pts[i].y = htole32(normalize_coord(points[i].y,
+						   ctx->config.display.height));
 	}
 
 	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_MULTITOUCH, buf,
@@ -619,11 +611,6 @@ int carlinkit_send_audio(struct carlinkit_ctx *ctx, const uint8_t *pcm_data,
 	if (carlinkit_get_state(ctx) < CARLINKIT_STATE_CONNECTED)
 		return CARLINKIT_ERR_NOT_CONNECTED;
 
-	buf_size = sizeof(ahdr) + pcm_len;
-	buf = malloc(buf_size);
-	if (!buf)
-		return CARLINKIT_ERR_NOMEM;
-
 	/* Map sample rate to decode type (from node-carplay decodeTypeMap) */
 	switch (sample_rate) {
 	case 8000:
@@ -642,9 +629,14 @@ int carlinkit_send_audio(struct carlinkit_ctx *ctx, const uint8_t *pcm_data,
 		ahdr.decode_type = htole32(4); /* 48kHz stereo */
 		break;
 	default:
-		ahdr.decode_type = htole32(5); /* default: 16kHz mono */
-		break;
+		return CARLINKIT_ERR_INVALID_PARAM;
 	}
+
+	buf_size = sizeof(ahdr) + pcm_len;
+	buf = malloc(buf_size);
+	if (!buf)
+		return CARLINKIT_ERR_NOMEM;
+
 	/* Mic volume is unused by the dongle; 0.0f is byte-order invariant */
 	ahdr.volume = 0.0f;
 	ahdr.audio_type = htole32(3);

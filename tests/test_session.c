@@ -440,6 +440,56 @@ static void test_drop_after_reset(void)
 	PASS();
 }
 
+static void test_read_stall(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(read_stall_cleared);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	fake_usb_stall_reads(2);
+	usleep(300000);
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
+	usleep(300000);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_CARPLAY);
+
+	/* A stall that does not go away ends the connection */
+	fake_usb_stall_reads(1000);
+	ASSERT_TRUE(wait_until(&disconnect_reason, -1));
+	ASSERT_EQ(atomic_load(&disconnect_reason),
+		  CARLINKIT_DISCONNECT_USB_ERROR);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void test_input_and_stats(void)
+{
+	static const uint8_t pcm[4];
+	struct carlinkit_stats stats;
+	struct carlinkit_ctx *ctx;
+
+	TEST(input_and_stats);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+
+	memset(&stats, 0xFF, sizeof(stats));
+	ASSERT_EQ(carlinkit_get_stats(ctx, &stats), CARLINKIT_OK);
+	ASSERT_EQ(stats.fps_average, 0);
+	ASSERT_EQ(stats.uptime_ms, 0);
+
+	ASSERT_EQ(carlinkit_send_audio(ctx, pcm, sizeof(pcm), 16000),
+		  CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_send_audio(ctx, pcm, sizeof(pcm), 22050),
+		  CARLINKIT_ERR_INVALID_PARAM);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 void test_session(void)
 {
 	test_start_phone_connects();
@@ -455,4 +505,6 @@ void test_session(void)
 	test_unplug();
 	test_partial_write();
 	test_drop_after_reset();
+	test_read_stall();
+	test_input_and_stats();
 }

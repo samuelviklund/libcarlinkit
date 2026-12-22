@@ -36,6 +36,9 @@
 #define CARLINKIT_MIN_FPS    1
 #define CARLINKIT_MAX_FPS    60
 
+/* Longest box name and icon label; both must fit in airplay.conf */
+#define CARLINKIT_MAX_NAME_LEN 200
+
 /*
  * FPS calculation window
  */
@@ -85,6 +88,7 @@ struct carlinkit_usb {
 	int interface;
 	pthread_mutex_t write_lock;
 	atomic_bool write_broken; /* a message was only partly sent */
+	int read_stalls;	  /* in a row; only used by the reader thread */
 };
 
 int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
@@ -246,6 +250,7 @@ char *json_get_string(const char *json, const char *key);
 long json_get_int(const char *json, const char *key, long fallback);
 enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type);
 int map_audio_command(uint8_t wire_cmd);
+uint32_t normalize_coord(uint32_t coord, uint32_t display_dim);
 
 /*
  * Disconnect handling

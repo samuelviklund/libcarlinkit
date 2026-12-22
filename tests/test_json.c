@@ -151,7 +151,7 @@ static void test_json_get_string_escaped_quote(void)
 	TEST(json_get_string_escaped_quote);
 	val = json_get_string("{\"name\":\"he said \\\"hello\\\"\"}", "name");
 	ASSERT_NOT_NULL(val);
-	ASSERT_STR_EQ(val, "he said \\\"hello\\\"");
+	ASSERT_STR_EQ(val, "he said \"hello\"");
 	free(val);
 	PASS();
 }
@@ -173,12 +173,43 @@ static void test_json_get_string_escaped_backslash(void)
 	char *val;
 
 	TEST(json_get_string_escaped_backslash);
-	/* \\\\" in JSON source = two backslashes then a quote.
-	 * The value is: path\\  (the quote after \\\\ closes the string) */
+	/* Two escaped backslashes, then the closing quote */
 	val = json_get_string("{\"name\":\"path\\\\\\\\\"}", "name");
 	ASSERT_NOT_NULL(val);
-	ASSERT_STR_EQ(val, "path\\\\\\\\");
+	ASSERT_STR_EQ(val, "path\\\\");
 	free(val);
+	PASS();
+}
+
+static void test_json_get_string_escapes(void)
+{
+	static const struct {
+		const char *json;
+		const char *value;
+	} cases[] = {
+		{ "{\"n\":\"AC\\/DC\\n\\t\"}", "AC/DC\n\t" },
+		{ "{\"n\":\"Beyonc\\u00e9\"}", "Beyonc\xC3\xA9" },
+		{ "{\"n\":\"\\u20AC5\"}", "\xE2\x82\xAC"
+					  "5" },
+		{ "{\"n\":\"\\ud83c\\udfb5!\"}", "\xF0\x9F\x8E\xB5!" },
+		/* Lone surrogate and NUL */
+		{ "{\"n\":\"\\ud83cx\"}", "\xEF\xBF\xBDx" },
+		{ "{\"n\":\"a\\u0000b\"}", "a\xEF\xBF\xBD"
+					   "b" },
+		/* Invalid escapes are kept */
+		{ "{\"n\":\"\\u12\"}", "\\u12" },
+		{ "{\"n\":\"\\q\"}", "\\q" },
+	};
+	char *val;
+	size_t i;
+
+	TEST(json_get_string_escapes);
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		val = json_get_string(cases[i].json, "n");
+		ASSERT_NOT_NULL(val);
+		ASSERT_STR_EQ(val, cases[i].value);
+		free(val);
+	}
 	PASS();
 }
 
@@ -194,6 +225,7 @@ void test_json(void)
 	test_json_get_string_escaped_quote();
 	test_json_get_string_whitespace_after_colon();
 	test_json_get_string_escaped_backslash();
+	test_json_get_string_escapes();
 	test_json_get_int_valid();
 	test_json_get_int_zero();
 	test_json_get_int_negative();

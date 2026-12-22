@@ -130,6 +130,28 @@ static void test_config_boundary_values(void)
 	PASS();
 }
 
+static void test_config_name_length(void)
+{
+	struct carlinkit_config config;
+	char name[202];
+
+	TEST(config_name_length);
+	carlinkit_config_init(&config);
+	memset(name, 'x', sizeof(name));
+	name[201] = '\0';
+
+	config.box_name = name;
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
+	config.box_name = NULL;
+	config.oem_icon.label = name;
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
+
+	name[200] = '\0';
+	config.box_name = name;
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_OK);
+	PASS();
+}
+
 void test_config(void)
 {
 	test_config_defaults();
@@ -142,4 +164,5 @@ void test_config(void)
 	test_config_fps_too_small();
 	test_config_fps_too_large();
 	test_config_boundary_values();
+	test_config_name_length();
 }
