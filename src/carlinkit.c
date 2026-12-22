@@ -20,6 +20,7 @@ libusb_context *g_usb_ctx;
 libusb_hotplug_callback_handle g_hotplug_handle;
 carlinkit_hotplug_cb g_hotplug_callback;
 void *g_hotplug_user;
+static bool g_hotplug_registering; /* protected by g_init_lock */
 pthread_mutex_t g_init_lock = PTHREAD_MUTEX_INITIALIZER;
 int g_init_count;
 
@@ -346,11 +347,14 @@ int carlinkit_init(void)
  */
 static void hotplug_unregister_unlocked(void)
 {
+	/* Cleared even without a handle: this tells a registration still in
+	 * progress that it was cancelled from its own callback */
+	g_hotplug_callback = NULL;
+	g_hotplug_user = NULL;
+
 	if (g_hotplug_handle && g_usb_ctx) {
 		libusb_hotplug_deregister_callback(g_usb_ctx, g_hotplug_handle);
 		g_hotplug_handle = 0;
-		g_hotplug_callback = NULL;
-		g_hotplug_user = NULL;
 		log_info("hotplug callback unregistered");
 	}
 }
@@ -385,9 +389,15 @@ void carlinkit_exit(void)
 
 /*
  * Hotplug registration
+ *
+ * libusb reports devices that are already present by calling
+ * hotplug_callback() from inside the registration call.  That takes
+ * g_init_lock, so the lock must not be held across it.
  */
 int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 {
+	libusb_hotplug_callback_handle handle = 0;
+	libusb_context *usb_ctx;
 	int ret;
 
 	if (!callback)
@@ -405,32 +415,45 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 		return CARLINKIT_ERR_NOT_CONNECTED;
 	}
 
-	if (g_hotplug_handle) {
+	if (g_hotplug_handle || g_hotplug_registering) {
 		pthread_mutex_unlock(&g_init_lock);
 		return CARLINKIT_ERR_BUSY;
 	}
 
+	g_hotplug_registering = true;
+	g_hotplug_callback = callback;
+	g_hotplug_user = user;
+	usb_ctx = g_usb_ctx;
+	pthread_mutex_unlock(&g_init_lock);
+
 	ret = libusb_hotplug_register_callback(
-		g_usb_ctx,
+		usb_ctx,
 		LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED |
 			LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
 		LIBUSB_HOTPLUG_ENUMERATE, CARLINKIT_USB_VENDOR_ID,
 		LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY,
-		hotplug_callback, NULL, &g_hotplug_handle);
+		hotplug_callback, NULL, &handle);
+
+	pthread_mutex_lock(&g_init_lock);
+	g_hotplug_registering = false;
+	if (ret != LIBUSB_SUCCESS) {
+		g_hotplug_callback = NULL;
+		g_hotplug_user = NULL;
+	} else if (!g_hotplug_callback) {
+		/* The callback unregistered itself during enumeration */
+		libusb_hotplug_deregister_callback(usb_ctx, handle);
+	} else {
+		g_hotplug_handle = handle;
+	}
+	pthread_mutex_unlock(&g_init_lock);
 
 	if (ret != LIBUSB_SUCCESS) {
 		log_error("hotplug registration failed: %s",
 			  libusb_strerror(ret));
-		pthread_mutex_unlock(&g_init_lock);
 		return CARLINKIT_ERR_USB;
 	}
 
-	g_hotplug_callback = callback;
-	g_hotplug_user = user;
-
 	log_info("hotplug callback registered");
-
-	pthread_mutex_unlock(&g_init_lock);
 	return CARLINKIT_OK;
 }
 
@@ -485,8 +508,11 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 		return NULL;
 	}
 
-	/* Copy configuration */
+	/* Copy configuration.  The icon pointers still belong to the caller,
+	 * so drop them until they are replaced by our own copies below. */
 	ctx->config = *config;
+	ctx->config.oem_icon.data = NULL;
+	ctx->config.oem_icon.label = NULL;
 	if (config->box_name) {
 		ctx->box_name = strdup(config->box_name);
 		if (!ctx->box_name) {

@@ -17,6 +17,15 @@ add_executable(carlinkit_tests
 # for the public and internal headers.
 target_link_libraries(carlinkit_tests PRIVATE carlinkit_testlib)
 
+# Lifecycle tests run against a fake libusb, so they need their own executable
+add_executable(carlinkit_lifecycle_tests
+    test_lifecycle.c
+    fake_usb.c
+)
+target_link_libraries(carlinkit_lifecycle_tests PRIVATE carlinkit_testlib)
+
 # Register with ctest
 enable_testing()
 add_test(NAME unit_tests COMMAND carlinkit_tests)
+add_test(NAME lifecycle_tests COMMAND carlinkit_lifecycle_tests)
+set_tests_properties(lifecycle_tests PROPERTIES TIMEOUT 60)

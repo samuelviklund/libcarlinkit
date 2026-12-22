@@ -221,8 +221,9 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 		return CARLINKIT_ERR_NOT_FOUND;
 	}
 
-	/* Re-open device */
-	ret = libusb_open(dev, &usb->handle);
+	/* Re-open device.  The handle stays local until it is fully set up,
+	 * so concurrent senders never see a half-initialized device. */
+	ret = libusb_open(dev, &handle);
 	libusb_unref_device(dev);
 	if (ret < 0) {
 		log_error("failed to re-open device: %s", libusb_strerror(ret));
@@ -230,8 +231,8 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 	}
 
 	/* Detach kernel driver if active */
-	if (libusb_kernel_driver_active(usb->handle, 0) == 1) {
-		ret = libusb_detach_kernel_driver(usb->handle, 0);
+	if (libusb_kernel_driver_active(handle, 0) == 1) {
+		ret = libusb_detach_kernel_driver(handle, 0);
 		if (ret < 0) {
 			log_warn("failed to detach kernel driver: %s",
 				 libusb_strerror(ret));
@@ -239,30 +240,28 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 	}
 
 	/* Find endpoints */
-	ret = find_endpoints(usb, libusb_get_device(usb->handle));
+	ret = find_endpoints(usb, libusb_get_device(handle));
 	if (ret != CARLINKIT_OK) {
-		libusb_close(usb->handle);
-		usb->handle = NULL;
+		libusb_close(handle);
 		return ret;
 	}
 
 	/* Claim interface */
-	ret = libusb_claim_interface(usb->handle, usb->interface);
+	ret = libusb_claim_interface(handle, usb->interface);
 	if (ret < 0) {
 		log_error("failed to claim interface: %s",
 			  libusb_strerror(ret));
-		libusb_close(usb->handle);
-		usb->handle = NULL;
+		libusb_close(handle);
 		return CARLINKIT_ERR_USB;
 	}
 
 	/* Clear endpoint halt conditions from any previous session */
-	ret = libusb_clear_halt(usb->handle, usb->ep_in);
+	ret = libusb_clear_halt(handle, usb->ep_in);
 	if (ret < 0)
 		log_warn("failed to clear halt on ep_in: %s",
 			 libusb_strerror(ret));
 
-	ret = libusb_clear_halt(usb->handle, usb->ep_out);
+	ret = libusb_clear_halt(handle, usb->ep_out);
 	if (ret < 0)
 		log_warn("failed to clear halt on ep_out: %s",
 			 libusb_strerror(ret));
@@ -276,7 +275,7 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 		int transferred;
 		int flush_total = 0;
 
-		while (libusb_bulk_transfer(usb->handle, usb->ep_in, flush_buf,
+		while (libusb_bulk_transfer(handle, usb->ep_in, flush_buf,
 					    sizeof(flush_buf), &transferred,
 					    50) == 0 &&
 		       transferred > 0) {
@@ -286,6 +285,10 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 			log_info("flushed %d bytes of stale data", flush_total);
 	}
 
+	pthread_mutex_lock(&usb->write_lock);
+	usb->handle = handle;
+	pthread_mutex_unlock(&usb->write_lock);
+
 	log_info("USB device opened");
 
 	return CARLINKIT_OK;
@@ -293,20 +296,35 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms)
 
 /*
  * Close USB device
+ *
+ * Detaches the handle under write_lock, which waits for any write in
+ * progress; later writers see a NULL handle.  The reader thread does not take
+ * write_lock and must be stopped first.
  */
 void carlinkit_usb_close(struct carlinkit_usb *usb)
 {
-	if (!usb || !usb->handle)
+	libusb_device_handle *handle;
+	int interface;
+
+	if (!usb)
 		return;
 
-	if (usb->interface >= 0)
-		libusb_release_interface(usb->handle, usb->interface);
-
-	libusb_close(usb->handle);
+	pthread_mutex_lock(&usb->write_lock);
+	handle = usb->handle;
+	interface = usb->interface;
 	usb->handle = NULL;
 	usb->ep_in = 0;
 	usb->ep_out = 0;
 	usb->interface = -1;
+	pthread_mutex_unlock(&usb->write_lock);
+
+	if (!handle)
+		return;
+
+	if (interface >= 0)
+		libusb_release_interface(handle, interface);
+
+	libusb_close(handle);
 
 	log_info("USB device closed");
 }

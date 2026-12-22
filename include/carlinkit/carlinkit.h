@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 5
-#define CARLINKIT_VERSION_PATCH 3
+#define CARLINKIT_VERSION_PATCH 4
 
 /*
  * Error codes

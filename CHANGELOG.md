@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.4
+
+### Bug Fixes
+
+- Fix use-after-free of the USB handle when a send function runs while another thread disconnects or `carlinkit_start` reconnects
+- Fix deadlock in `carlinkit_hotplug_register` when a dongle is already plugged in, and deliver its initial connected event
+- Fix `carlinkit_ctx_free` freeing the caller's `oem_icon.data` when `oem_icon.size` is 0, and the caller's `oem_icon.label` being freed when copying it fails
+
+### Improvements
+
+- Add lifecycle tests for contexts, connections and hotplug that run against a fake libusb
+
 ## 0.5.3
 
 ### Bug Fixes
