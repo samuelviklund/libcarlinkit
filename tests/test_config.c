@@ -60,7 +60,7 @@ static void test_config_width_too_large(void)
 
 	TEST(config_width_too_large);
 	carlinkit_config_init(&config);
-	config.display.width = 4000;
+	config.display.width = 3841;
 	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
 	PASS();
 }
@@ -82,7 +82,7 @@ static void test_config_height_too_large(void)
 
 	TEST(config_height_too_large);
 	carlinkit_config_init(&config);
-	config.display.height = 2000;
+	config.display.height = 2161;
 	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
 	PASS();
 }
@@ -123,8 +123,8 @@ static void test_config_boundary_values(void)
 	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_OK);
 
 	/* Max boundaries */
-	config.display.width = 1920;
-	config.display.height = 1080;
+	config.display.width = 3840;
+	config.display.height = 2160;
 	config.display.fps = 60;
 	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_OK);
 	PASS();

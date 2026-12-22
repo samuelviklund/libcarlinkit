@@ -137,8 +137,8 @@ struct carlinkit_config config;
 carlinkit_config_init(&config); /* Initialize with defaults */
 
 /* Display settings */
-config.display.width = 1280;    /* 320-1920 */
-config.display.height = 720;    /* 240-1080 */
+config.display.width = 1280;    /* 320-3840 */
+config.display.height = 720;    /* 240-2160 */
 config.display.fps = 60;        /* 1-60 */
 
 /* Device settings */

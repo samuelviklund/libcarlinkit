@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+### Improvements
+
+- Raise the maximum display size from 1920x1080 to 3840x2160
+
 ## 0.6.1
 
 ### Bug Fixes
