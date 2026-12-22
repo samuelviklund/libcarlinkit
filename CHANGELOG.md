@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.1
+
+### Bug Fixes
+
+- Fix `carlinkit_connect` failing with a USB error when the dongle drops off the bus shortly after the USB reset; it now waits for the dongle to return, up to `connect_ms`
+
+### Improvements
+
+- Add a connection test for a dongle that disappears after the reset
+
 ## 0.6.0
 
 ### Behavior Changes

@@ -15,7 +15,7 @@
 #include <libusb-1.0/libusb.h>
 
 #include "fake_usb.h"
-#include "protocol.h"
+#include "internal.h"
 
 #define MAX_CHUNKS  64
 #define PACKET_SIZE 512
@@ -50,6 +50,9 @@ static struct libusb_device_handle handles[MAX_HANDLES];
 static atomic_int handle_count;
 static atomic_bool unplugged;
 static atomic_bool break_next_write;
+static atomic_int drop_ms; /* set until the next reset */
+static atomic_int gone_ms; /* set from the reset until the failed open */
+static _Atomic uint64_t gone_until;
 static atomic_int misuse;
 static atomic_int hotplug_count;
 
@@ -73,6 +76,11 @@ static struct libusb_config_descriptor config_desc = {
 void fake_usb_unplug(void)
 {
 	atomic_store(&unplugged, true);
+}
+
+void fake_usb_drop_after_reset(int ms)
+{
+	atomic_store(&drop_ms, ms);
 }
 
 void fake_usb_break_next_write(void)
@@ -223,6 +231,8 @@ ssize_t libusb_get_device_list(libusb_context *ctx, libusb_device ***list)
 	*list = calloc(2, sizeof(**list));
 	if (!*list)
 		return LIBUSB_ERROR_NO_MEM;
+	if (carlinkit_get_time_ms() < atomic_load(&gone_until))
+		return 0;
 	(*list)[0] = &device;
 	return 1;
 }
@@ -268,8 +278,16 @@ libusb_device *libusb_get_device(libusb_device_handle *handle)
 
 int libusb_open(libusb_device *dev, libusb_device_handle **handle)
 {
-	int i = atomic_fetch_add(&handle_count, 1);
+	int gone = atomic_exchange(&gone_ms, 0);
+	int i;
 
+	if (gone > 0) {
+		atomic_store(&gone_until,
+			     carlinkit_get_time_ms() + (uint64_t)gone);
+		return LIBUSB_ERROR_NO_DEVICE;
+	}
+
+	i = atomic_fetch_add(&handle_count, 1);
 	if (i >= MAX_HANDLES)
 		return LIBUSB_ERROR_NO_MEM;
 	discard_reads();
@@ -289,6 +307,7 @@ void libusb_close(libusb_device_handle *handle)
 
 int libusb_reset_device(libusb_device_handle *handle)
 {
+	atomic_store(&gone_ms, atomic_exchange(&drop_ms, 0));
 	return 0;
 }
 

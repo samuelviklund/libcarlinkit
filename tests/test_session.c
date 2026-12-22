@@ -398,6 +398,23 @@ static void test_partial_write(void)
 	PASS();
 }
 
+static void test_drop_after_reset(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(connect_waits_for_drop_after_reset);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	carlinkit_disconnect(ctx);
+
+	fake_usb_drop_after_reset(1000);
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 void test_session(void)
 {
 	test_start_phone_connects();
@@ -411,4 +428,5 @@ void test_session(void)
 	test_stop_in_callback();
 	test_unplug();
 	test_partial_write();
+	test_drop_after_reset();
 }

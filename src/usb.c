@@ -207,29 +207,34 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
 		return CARLINKIT_ERR_USB;
 	}
 
-	/* Poll for device to reappear, then let it stabilize */
-	dev = NULL;
-	while (!dev && elapsed_ms < timeout_ms) {
+	/*
+	 * Poll for device to reappear, let it stabilize, and re-open it.  The
+	 * dongle may stay on the bus for a moment after the reset and only
+	 * then drop off for a few seconds, so keep polling if it is gone.
+	 *
+	 * The handle stays local until it is fully set up, so concurrent
+	 * senders never see a half-initialized device.
+	 */
+	ret = LIBUSB_ERROR_NO_DEVICE;
+	while (ret == LIBUSB_ERROR_NO_DEVICE && elapsed_ms < timeout_ms) {
 		if (atomic_load(cancel) > 0)
 			return CARLINKIT_ERR_INTERRUPTED;
 		usleep(FIND_RETRY_INTERVAL_MS * 1000);
 		elapsed_ms += FIND_RETRY_INTERVAL_MS;
 		dev = find_device();
-	}
-	if (dev) {
+		if (!dev)
+			continue;
+
 		usleep(USB_POST_RESET_SETTLE_MS * 1000);
 		elapsed_ms += USB_POST_RESET_SETTLE_MS;
+		ret = libusb_open(dev, &handle);
+		libusb_unref_device(dev);
 	}
-	if (!dev) {
+	if (ret == LIBUSB_ERROR_NO_DEVICE) {
 		atomic_store(&g_hotplug_suppress_until, (uint64_t)0);
 		log_error("device not found after reset");
 		return CARLINKIT_ERR_NOT_FOUND;
 	}
-
-	/* Re-open device.  The handle stays local until it is fully set up,
-	 * so concurrent senders never see a half-initialized device. */
-	ret = libusb_open(dev, &handle);
-	libusb_unref_device(dev);
 	if (ret < 0) {
 		log_error("failed to re-open device: %s", libusb_strerror(ret));
 		return CARLINKIT_ERR_USB;

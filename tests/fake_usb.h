@@ -17,6 +17,12 @@ void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms);
 /* Fail reads and writes with "no device" until the device is opened again */
 void fake_usb_unplug(void);
 
+/*
+ * After the next reset, let the device be listed but fail to open, and then
+ * leave the bus for gone_ms
+ */
+void fake_usb_drop_after_reset(int gone_ms);
+
 /* Let the next write time out after sending part of its data */
 void fake_usb_break_next_write(void);
 
