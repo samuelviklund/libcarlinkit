@@ -130,6 +130,16 @@ int main(void)
 }
 ```
 
+### Threading
+
+Callbacks for data from the dongle run on the thread that reads from USB, and
+nothing more is read until they return. Copy the data and do slow work, such as
+video decoding, on another thread; otherwise it also delays audio.
+
+Functions that send to the dongle, such as `carlinkit_send_touch`, block until
+the data is written, for up to `usb_write_ms`, and wait for each other. Consider
+calling them from a thread other than the UI thread.
+
 ### Configuration
 
 ```c

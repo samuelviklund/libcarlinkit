@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <poll.h>
-#include <unistd.h>
 #include <endian.h>
 
 #include "internal.h"
@@ -944,7 +943,6 @@ void *carlinkit_reader_thread(void *arg)
 	uint8_t *payload = NULL;
 	size_t payload_size = 0;
 	uint32_t msg_len;
-	struct pollfd fds[1];
 	int consecutive_errors = 0;
 	size_t skipped = 0; /* bytes skipped since sync was lost */
 	int ret;
@@ -962,18 +960,7 @@ void *carlinkit_reader_thread(void *arg)
 	rb.len = 0;
 	rb.pos = 0;
 
-	/* Set up poll for stop pipe */
-	fds[0].fd = ctx->stop_pipe[0];
-	fds[0].events = POLLIN;
-
 	while (atomic_load(&ctx->reader_running)) {
-		/* Check for stop signal (non-blocking) */
-		ret = poll(fds, 1, 0);
-		if (ret > 0 && (fds[0].revents & POLLIN)) {
-			log_debug("stop signal received");
-			break;
-		}
-
 		if (atomic_load(&ctx->usb.write_broken)) {
 			log_error("connection broken by a partial write");
 			carlinkit_handle_disconnect(
@@ -1101,8 +1088,8 @@ void *carlinkit_reader_thread(void *arg)
 void *carlinkit_heartbeat_thread(void *arg)
 {
 	struct carlinkit_ctx *ctx = arg;
+	struct pollfd stop;
 	int interval_ms;
-	int elapsed_ms;
 	int ret;
 
 	g_current_ctx = ctx;
@@ -1112,31 +1099,27 @@ void *carlinkit_heartbeat_thread(void *arg)
 	if (interval_ms <= 0)
 		interval_ms = CARLINKIT_DEFAULT_HEARTBEAT_INTERVAL;
 
-	elapsed_ms = 0;
+	stop.fd = ctx->stop_pipe[0];
+	stop.events = POLLIN;
 
 	while (atomic_load(&ctx->heartbeat_running)) {
-		/* Sleep in short intervals to allow quick shutdown */
-		usleep(100 * 1000); /* 100ms */
-		elapsed_ms += 100;
-
-		if (!atomic_load(&ctx->heartbeat_running))
+		/* Wait for the interval to pass or a stop signal */
+		ret = poll(&stop, 1, interval_ms);
+		if (ret > 0)
 			break;
+		if (ret < 0)
+			continue; /* interrupted */
 
-		/* Send heartbeat when interval elapsed */
-		if (elapsed_ms >= interval_ms) {
-			elapsed_ms = 0;
-
-			ret = carlinkit_send_heartbeat(ctx);
-			if (ret == CARLINKIT_ERR_USB_DISCONNECTED) {
-				log_warn("heartbeat: device disconnected");
-				break;
-			}
-			if (ret != CARLINKIT_OK) {
-				log_warn("heartbeat failed: %s",
-					 carlinkit_strerror(ret));
-			} else {
-				log_trace("heartbeat sent");
-			}
+		ret = carlinkit_send_heartbeat(ctx);
+		if (ret == CARLINKIT_ERR_USB_DISCONNECTED) {
+			log_warn("heartbeat: device disconnected");
+			break;
+		}
+		if (ret != CARLINKIT_OK) {
+			log_warn("heartbeat failed: %s",
+				 carlinkit_strerror(ret));
+		} else {
+			log_trace("heartbeat sent");
 		}
 	}
 

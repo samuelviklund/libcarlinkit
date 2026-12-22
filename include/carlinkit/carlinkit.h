@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 8
-#define CARLINKIT_VERSION_PATCH 0
+#define CARLINKIT_VERSION_PATCH 1
 
 /*
  * Error codes
@@ -485,6 +485,11 @@ carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
  *
  * Callbacks are only invoked from carlinkit_start() until carlinkit_stop() or
  * carlinkit_disconnect() returns.  on_state reports changes in that period.
+ *
+ * Callbacks for data from the dongle run on the thread that reads from USB.
+ * Nothing more is read until they return, so slow work such as video decoding
+ * also delays audio and belongs on another thread.  Data passed to a callback
+ * is only valid until it returns.
  */
 CARLINKIT_API int carlinkit_start(struct carlinkit_ctx *ctx,
 				  const struct carlinkit_callbacks *callbacks);
@@ -504,6 +509,10 @@ CARLINKIT_API void carlinkit_msg_free(struct carlinkit_msg *msg);
 
 /*
  * Input functions (thread-safe)
+ *
+ * All functions that send to the dongle block until the data is written, for
+ * up to timeouts.usb_write_ms, and wait for each other.  If the dongle stops
+ * accepting data, each call may take that long.
  */
 CARLINKIT_API int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x,
 				       uint32_t y,

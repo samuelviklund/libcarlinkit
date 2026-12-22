@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1
+
+### Performance
+
+- Log a queue overflow once until the queue is empty again, and free dropped messages without holding the queue lock
+- Remove a system call per message from the reader thread
+- Wake the heartbeat thread only to send a heartbeat or to stop, instead of every 100 ms
+
+### Improvements
+
+- Document that callbacks block USB reads and that send functions block until the data is written
+
 ## 0.8.0
 
 ### Behavior Changes

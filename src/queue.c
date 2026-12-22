@@ -55,6 +55,7 @@ static void discard_messages(struct carlinkit_msg_queue *queue)
 	queue->head = NULL;
 	queue->tail = NULL;
 	queue->count = 0;
+	queue->overflowing = false;
 }
 
 /*
@@ -103,6 +104,8 @@ int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 			 const struct carlinkit_msg *msg)
 {
 	struct carlinkit_msg_node *node;
+	struct carlinkit_msg_node *old = NULL;
+	bool first_drop = false;
 
 	node = calloc(1, sizeof(*node));
 	if (!node)
@@ -116,15 +119,14 @@ int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 
 	/* Drop oldest message if queue is full */
 	if (queue->count >= CARLINKIT_QUEUE_MAX_SIZE && queue->head) {
-		struct carlinkit_msg_node *old = queue->head;
+		old = queue->head;
 		queue->head = old->next;
 		if (!queue->head)
 			queue->tail = NULL;
 		queue->count--;
 		queue->drops++;
-		carlinkit_msg_free(&old->msg);
-		free(old);
-		log_warn("message queue full, dropped oldest message");
+		first_drop = !queue->overflowing;
+		queue->overflowing = true;
 	}
 
 	if (queue->tail) {
@@ -138,6 +140,13 @@ int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 
 	pthread_cond_signal(&queue->not_empty);
 	pthread_mutex_unlock(&queue->lock);
+
+	if (old) {
+		carlinkit_msg_free(&old->msg);
+		free(old);
+	}
+	if (first_drop)
+		log_warn("message queue full, dropping oldest messages");
 
 	return CARLINKIT_OK;
 }
@@ -197,8 +206,10 @@ int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
 	/* Remove from queue */
 	node = queue->head;
 	queue->head = node->next;
-	if (!queue->head)
+	if (!queue->head) {
 		queue->tail = NULL;
+		queue->overflowing = false;
+	}
 	queue->count--;
 
 	pthread_mutex_unlock(&queue->lock);
