@@ -49,19 +49,19 @@
 /*
  * Logging macros
  */
-#define log_error(fmt, ...)                                        \
-	carlinkit_log_internal(CARLINKIT_LOG_ERROR, __func__, fmt, \
-			       ##__VA_ARGS__)
+#define log_error(fmt, ...)                                   \
+	carlinkit_log_internal(CARLINKIT_LOG_ERROR, __func__, \
+			       fmt, ##__VA_ARGS__)
 #define log_warn(fmt, ...) \
 	carlinkit_log_internal(CARLINKIT_LOG_WARN, __func__, fmt, ##__VA_ARGS__)
 #define log_info(fmt, ...) \
 	carlinkit_log_internal(CARLINKIT_LOG_INFO, __func__, fmt, ##__VA_ARGS__)
-#define log_debug(fmt, ...)                                        \
-	carlinkit_log_internal(CARLINKIT_LOG_DEBUG, __func__, fmt, \
-			       ##__VA_ARGS__)
-#define log_trace(fmt, ...)                                        \
-	carlinkit_log_internal(CARLINKIT_LOG_TRACE, __func__, fmt, \
-			       ##__VA_ARGS__)
+#define log_debug(fmt, ...)                                   \
+	carlinkit_log_internal(CARLINKIT_LOG_DEBUG, __func__, \
+			       fmt, ##__VA_ARGS__)
+#define log_trace(fmt, ...)                                   \
+	carlinkit_log_internal(CARLINKIT_LOG_TRACE, __func__, \
+			       fmt, ##__VA_ARGS__)
 
 void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 			    const char *fmt, ...)

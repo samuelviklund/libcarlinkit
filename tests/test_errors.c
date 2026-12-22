@@ -18,8 +18,8 @@ static void test_strerror_known_errors(void)
 	ASSERT_TRUE(strlen(carlinkit_strerror(CARLINKIT_ERR_TIMEOUT)) > 0);
 	ASSERT_TRUE(strlen(carlinkit_strerror(CARLINKIT_ERR_USB)) > 0);
 	ASSERT_TRUE(strlen(carlinkit_strerror(CARLINKIT_ERR_NOT_FOUND)) > 0);
-	ASSERT_TRUE(
-		strlen(carlinkit_strerror(CARLINKIT_ERR_USB_DISCONNECTED)) > 0);
+	ASSERT_TRUE(strlen(carlinkit_strerror(CARLINKIT_ERR_USB_DISCONNECTED)) >
+		    0);
 	PASS();
 }
 

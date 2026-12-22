@@ -16,7 +16,7 @@
 #include <carlinkit/carlinkit.h>
 
 #define TARGET_SUCCESSES 10
-#define INTER_CYCLE_MS   1000
+#define INTER_CYCLE_MS	 1000
 
 static volatile sig_atomic_t g_running = 1;
 static atomic_int g_phone_connected;
@@ -148,8 +148,7 @@ int main(void)
 			successes++;
 		} else {
 			if (successes > 0)
-				fprintf(stderr,
-					"=== streak broken at %d ===\n",
+				fprintf(stderr, "=== streak broken at %d ===\n",
 					successes);
 			successes = 0;
 		}

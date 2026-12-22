@@ -18,8 +18,7 @@ static void signal_handler(int sig)
 }
 
 static void on_dongle_info(struct carlinkit_ctx *ctx,
-			   const struct carlinkit_dongle_info *info,
-			   void *user)
+			   const struct carlinkit_dongle_info *info, void *user)
 {
 	(void)ctx;
 	(void)user;
@@ -50,7 +49,7 @@ static void on_disconnect(struct carlinkit_ctx *ctx,
 int main(void)
 {
 	struct carlinkit_config config;
-	struct carlinkit_callbacks cb = {0};
+	struct carlinkit_callbacks cb = { 0 };
 	struct carlinkit_ctx *ctx;
 	struct sigaction sa;
 	int ret;
