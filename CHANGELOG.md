@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+### Behavior Changes
+
+- Hotplug callbacks run on a separate thread, also for a dongle that is present when registering, and may call any library function
+
+### Bug Fixes
+
+- Fix hotplug events only arriving while a dongle was connected
+- Fix hotplug events being ignored for up to 10 seconds after `carlinkit_connect`; only those caused by its USB reset are hidden now
+- Fix `carlinkit_start` resetting the dongle repeatedly when a phone of an unsupported type is connected
+
+### Improvements
+
+- Add tests for hotplug events and unsupported phone types
+
 ## 0.7.1
 
 ### Improvements

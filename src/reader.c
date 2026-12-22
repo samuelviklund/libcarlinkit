@@ -473,15 +473,16 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 }
 
 /*
- * Record the connected phone type and deliver it to the application
+ * Record the phone's status and deliver its type to the application
  */
-static void set_phone_type(struct carlinkit_ctx *ctx,
-			   enum carlinkit_phone_type type)
+static void set_phone(struct carlinkit_ctx *ctx, bool plugged,
+		      enum carlinkit_phone_type type)
 {
 	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
 
 	pthread_mutex_lock(&ctx->state_lock);
+	ctx->phone_plugged = plugged;
 	ctx->phone_type = type;
 	pthread_mutex_unlock(&ctx->state_lock);
 
@@ -524,11 +525,11 @@ static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
 		break;
 	default:
 		type = CARLINKIT_PHONE_NONE;
-		log_info("phone type: %u", phone_type_raw);
+		log_warn("unsupported phone type: %u", phone_type_raw);
 		break;
 	}
 
-	set_phone_type(ctx, type);
+	set_phone(ctx, true, type);
 
 	return CARLINKIT_OK;
 }
@@ -650,7 +651,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 
 	case CARLINKIT_WIRE_UNPLUGGED:
 		log_info("phone unplugged");
-		set_phone_type(ctx, CARLINKIT_PHONE_NONE);
+		set_phone(ctx, false, CARLINKIT_PHONE_NONE);
 		break;
 
 	case CARLINKIT_WIRE_PLUGGED:

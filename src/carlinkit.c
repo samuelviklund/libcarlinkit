@@ -17,15 +17,8 @@
  * Global state
  */
 libusb_context *g_usb_ctx;
-libusb_hotplug_callback_handle g_hotplug_handle;
-carlinkit_hotplug_cb g_hotplug_callback;
-void *g_hotplug_user;
-static bool g_hotplug_registering; /* protected by g_init_lock */
 pthread_mutex_t g_init_lock = PTHREAD_MUTEX_INITIALIZER;
 int g_init_count;
-
-/* Hotplug suppression - ignore events until this time (ms) */
-_Atomic uint64_t g_hotplug_suppress_until;
 
 _Thread_local const struct carlinkit_ctx *g_current_ctx;
 
@@ -273,45 +266,6 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 }
 
 /*
- * Hotplug callback wrapper
- */
-static int hotplug_callback(libusb_context *ctx, libusb_device *dev,
-			    libusb_hotplug_event event, void *user_data)
-{
-	carlinkit_hotplug_cb cb;
-	void *cb_user;
-	bool connected;
-	uint64_t suppress_until;
-
-	(void)ctx;
-	(void)dev;
-	(void)user_data;
-
-	connected = (event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED);
-
-	/* Ignore events caused by internal USB reset */
-	suppress_until = atomic_load(&g_hotplug_suppress_until);
-	if (suppress_until > 0 && carlinkit_get_time_ms() < suppress_until) {
-		log_debug("hotplug event suppressed: %s",
-			  connected ? "connected" : "disconnected");
-		return 0;
-	}
-
-	log_info("hotplug event: %s", connected ? "connected" : "disconnected");
-
-	/* Snapshot under lock to avoid racing with unregister */
-	pthread_mutex_lock(&g_init_lock);
-	cb = g_hotplug_callback;
-	cb_user = g_hotplug_user;
-	pthread_mutex_unlock(&g_init_lock);
-
-	if (cb)
-		cb(connected, cb_user);
-
-	return 0;
-}
-
-/*
  * Library initialization
  */
 int carlinkit_init(void)
@@ -334,9 +288,6 @@ int carlinkit_init(void)
 	}
 
 	g_init_count = 1;
-	g_hotplug_handle = 0;
-	g_hotplug_callback = NULL;
-	g_hotplug_user = NULL;
 
 	log_info("library initialized, version %s", carlinkit_version());
 
@@ -345,128 +296,30 @@ int carlinkit_init(void)
 }
 
 /*
- * Internal hotplug unregistration (caller must hold g_init_lock)
- */
-static void hotplug_unregister_unlocked(void)
-{
-	/* Cleared even without a handle: this tells a registration still in
-	 * progress that it was cancelled from its own callback */
-	g_hotplug_callback = NULL;
-	g_hotplug_user = NULL;
-
-	if (g_hotplug_handle && g_usb_ctx) {
-		libusb_hotplug_deregister_callback(g_usb_ctx, g_hotplug_handle);
-		g_hotplug_handle = 0;
-		log_info("hotplug callback unregistered");
-	}
-}
-
-/*
  * Library cleanup
  */
 void carlinkit_exit(void)
 {
+	struct watcher *watcher;
+	libusb_context *usb_ctx;
+
 	pthread_mutex_lock(&g_init_lock);
 
-	if (g_init_count <= 0) {
+	if (g_init_count <= 0 || --g_init_count > 0) {
 		pthread_mutex_unlock(&g_init_lock);
 		return;
 	}
 
-	g_init_count--;
-
-	if (g_init_count == 0) {
-		hotplug_unregister_unlocked();
-
-		if (g_usb_ctx) {
-			libusb_exit(g_usb_ctx);
-			g_usb_ctx = NULL;
-		}
-
-		log_info("library shutdown");
-	}
-
-	pthread_mutex_unlock(&g_init_lock);
-}
-
-/*
- * Hotplug registration
- *
- * libusb reports devices that are already present by calling
- * hotplug_callback() from inside the registration call.  That takes
- * g_init_lock, so the lock must not be held across it.
- */
-int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
-{
-	libusb_hotplug_callback_handle handle = 0;
-	libusb_context *usb_ctx;
-	int ret;
-
-	if (!callback)
-		return CARLINKIT_ERR_INVALID_PARAM;
-
-	if (!libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG)) {
-		log_warn("hotplug not supported on this platform");
-		return CARLINKIT_ERR_USB;
-	}
-
-	pthread_mutex_lock(&g_init_lock);
-
-	if (!g_usb_ctx) {
-		pthread_mutex_unlock(&g_init_lock);
-		return CARLINKIT_ERR_NOT_CONNECTED;
-	}
-
-	if (g_hotplug_handle || g_hotplug_registering) {
-		pthread_mutex_unlock(&g_init_lock);
-		return CARLINKIT_ERR_BUSY;
-	}
-
-	g_hotplug_registering = true;
-	g_hotplug_callback = callback;
-	g_hotplug_user = user;
+	watcher = carlinkit_hotplug_stop_locked();
 	usb_ctx = g_usb_ctx;
+	g_usb_ctx = NULL;
 	pthread_mutex_unlock(&g_init_lock);
 
-	ret = libusb_hotplug_register_callback(
-		usb_ctx,
-		LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED |
-			LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
-		LIBUSB_HOTPLUG_ENUMERATE, CARLINKIT_USB_VENDOR_ID,
-		LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY,
-		hotplug_callback, NULL, &handle);
+	/* Not under the lock, as a hotplug callback may be waiting for it */
+	carlinkit_hotplug_finish(watcher);
+	libusb_exit(usb_ctx);
 
-	pthread_mutex_lock(&g_init_lock);
-	g_hotplug_registering = false;
-	if (ret != LIBUSB_SUCCESS) {
-		g_hotplug_callback = NULL;
-		g_hotplug_user = NULL;
-	} else if (!g_hotplug_callback) {
-		/* The callback unregistered itself during enumeration */
-		libusb_hotplug_deregister_callback(usb_ctx, handle);
-	} else {
-		g_hotplug_handle = handle;
-	}
-	pthread_mutex_unlock(&g_init_lock);
-
-	if (ret != LIBUSB_SUCCESS) {
-		log_error("hotplug registration failed: %s",
-			  libusb_strerror(ret));
-		return CARLINKIT_ERR_USB;
-	}
-
-	log_info("hotplug callback registered");
-	return CARLINKIT_OK;
-}
-
-/*
- * Hotplug unregistration
- */
-void carlinkit_hotplug_unregister(void)
-{
-	pthread_mutex_lock(&g_init_lock);
-	hotplug_unregister_unlocked();
-	pthread_mutex_unlock(&g_init_lock);
+	log_info("library shutdown");
 }
 
 /*
@@ -883,6 +736,7 @@ static void close_connection(struct carlinkit_ctx *ctx)
 
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
+	ctx->phone_plugged = false;
 	set_state_unlock(ctx, CARLINKIT_STATE_DISCONNECTED);
 }
 
@@ -997,6 +851,7 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 	cb_user = ctx->callbacks.user_data;
 	atomic_store(&ctx->reader_running, false);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
+	ctx->phone_plugged = false;
 	set_state_unlock(ctx, CARLINKIT_STATE_DISCONNECTED);
 
 	if (cb) {
@@ -1091,12 +946,16 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 static bool wait_for_phone(struct carlinkit_ctx *ctx, int timeout_ms)
 {
 	int elapsed_ms = 0;
+	bool plugged;
 
 	while (elapsed_ms < timeout_ms) {
 		if (!atomic_load(&ctx->reader_running))
 			return false;
 
-		if (carlinkit_get_phone_type(ctx) != CARLINKIT_PHONE_NONE)
+		pthread_mutex_lock(&ctx->state_lock);
+		plugged = ctx->phone_plugged;
+		pthread_mutex_unlock(&ctx->state_lock);
+		if (plugged)
 			return true;
 
 		if (!sleep_cancellable(ctx, 100))

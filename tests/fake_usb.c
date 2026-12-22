@@ -55,6 +55,8 @@ static atomic_int gone_ms; /* set from the reset until the failed open */
 static _Atomic uint64_t gone_until;
 static atomic_int misuse;
 static atomic_int hotplug_count;
+static libusb_hotplug_callback_fn hotplug_fn;
+static atomic_int hotplug_event; /* 0 if there is none */
 
 static const struct libusb_endpoint_descriptor endpoints[] = {
 	{ .bEndpointAddress = 0x81, .bmAttributes = LIBUSB_TRANSFER_TYPE_BULK },
@@ -96,6 +98,13 @@ int fake_usb_open_count(void)
 int fake_usb_handle_misuse(void)
 {
 	return atomic_load(&misuse);
+}
+
+void fake_usb_hotplug_event(bool arrived)
+{
+	atomic_store(&hotplug_event,
+		     arrived ? LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED :
+			       LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT);
 }
 
 int fake_usb_hotplug_count(void)
@@ -213,6 +222,8 @@ int libusb_hotplug_register_callback(libusb_context *ctx, int events, int flags,
 				     libusb_hotplug_callback_handle *handle)
 {
 	atomic_fetch_add(&hotplug_count, 1);
+	atomic_store(&hotplug_event, 0);
+	hotplug_fn = cb_fn;
 	if (flags & LIBUSB_HOTPLUG_ENUMERATE)
 		cb_fn(ctx, &device, LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED,
 		      user_data);
@@ -224,6 +235,19 @@ void libusb_hotplug_deregister_callback(libusb_context *ctx,
 					libusb_hotplug_callback_handle handle)
 {
 	atomic_fetch_sub(&hotplug_count, 1);
+}
+
+int libusb_handle_events_timeout_completed(libusb_context *ctx,
+					   struct timeval *tv, int *completed)
+{
+	int event = atomic_exchange(&hotplug_event, 0);
+
+	if (event)
+		hotplug_fn(ctx, &device, (libusb_hotplug_event)event, NULL);
+	else
+		usleep(1000);
+
+	return 0;
 }
 
 ssize_t libusb_get_device_list(libusb_context *ctx, libusb_device ***list)

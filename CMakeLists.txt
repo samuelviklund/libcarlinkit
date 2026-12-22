@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(libcarlinkit
-    VERSION 0.7.1
+    VERSION 0.8.0
     DESCRIPTION "Carlinkit dongle communication library"
     LANGUAGES C
 )
@@ -65,6 +65,7 @@ find_package(Threads REQUIRED)
 # Library sources
 set(CARLINKIT_SOURCES
     src/carlinkit.c
+    src/hotplug.c
     src/usb.c
     src/queue.c
     src/protocol.c

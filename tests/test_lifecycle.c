@@ -23,7 +23,7 @@ extern void test_framing(void);
 extern void test_session(void);
 
 static atomic_bool sending;
-static int hotplug_calls;
+static atomic_int hotplug_calls;
 static bool hotplug_connected;
 static void *hotplug_user;
 
@@ -76,15 +76,22 @@ static void test_icon_copied(void)
 
 static void on_hotplug(bool connected, void *user)
 {
-	hotplug_calls++;
 	hotplug_connected = connected;
 	hotplug_user = user;
+	atomic_fetch_add(&hotplug_calls, 1);
 }
 
-static void on_hotplug_unregister(bool connected, void *user)
+static bool wait_hotplug_calls(int count)
 {
-	hotplug_calls++;
-	carlinkit_hotplug_unregister();
+	int waited_ms;
+
+	for (waited_ms = 0; waited_ms < 2000; waited_ms += 10) {
+		if (atomic_load(&hotplug_calls) >= count)
+			return true;
+		usleep(10000);
+	}
+
+	return false;
 }
 
 /*
@@ -95,11 +102,11 @@ static void test_hotplug_device_present(void)
 	int user;
 
 	TEST(hotplug_device_present);
-	hotplug_calls = 0;
+	atomic_store(&hotplug_calls, 0);
 	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
 
 	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug, &user), CARLINKIT_OK);
-	ASSERT_EQ(hotplug_calls, 1);
+	ASSERT_TRUE(wait_hotplug_calls(1));
 	ASSERT_TRUE(hotplug_connected);
 	ASSERT_TRUE(hotplug_user == &user);
 	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug, NULL),
@@ -112,22 +119,123 @@ static void test_hotplug_device_present(void)
 	PASS();
 }
 
+/* No context is connected, so nothing but the library handles events */
+static void test_hotplug_while_idle(void)
+{
+	TEST(hotplug_while_idle);
+	atomic_store(&hotplug_calls, 0);
+	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug, NULL), CARLINKIT_OK);
+	ASSERT_TRUE(wait_hotplug_calls(1));
+
+	fake_usb_hotplug_event(false);
+	ASSERT_TRUE(wait_hotplug_calls(2));
+	ASSERT_TRUE(!hotplug_connected);
+	fake_usb_hotplug_event(true);
+	ASSERT_TRUE(wait_hotplug_calls(3));
+	ASSERT_TRUE(hotplug_connected);
+
+	/* Also unregisters */
+	carlinkit_exit();
+	ASSERT_EQ(fake_usb_hotplug_count(), 0);
+	PASS();
+}
+
+static void *connect_thread(void *arg)
+{
+	return carlinkit_connect(arg) == CARLINKIT_OK ? arg : NULL;
+}
+
+/*
+ * The reset during connect is hidden, but an unplug right after it is not
+ */
+static void test_hotplug_during_connect(void)
+{
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	void *connected;
+
+	TEST(hotplug_during_connect);
+	atomic_store(&hotplug_calls, 0);
+	carlinkit_config_init(&config);
+	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	ctx = carlinkit_ctx_new(&config);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug, NULL), CARLINKIT_OK);
+	ASSERT_TRUE(wait_hotplug_calls(1));
+
+	pthread_create(&thread, NULL, connect_thread, ctx);
+	usleep(200000);
+	fake_usb_hotplug_event(false);
+	usleep(100000);
+	fake_usb_hotplug_event(true);
+	pthread_join(thread, &connected);
+	ASSERT_NOT_NULL(connected);
+	ASSERT_EQ(atomic_load(&hotplug_calls), 1);
+
+	fake_usb_hotplug_event(false);
+	ASSERT_TRUE(wait_hotplug_calls(2));
+	ASSERT_TRUE(!hotplug_connected);
+
+	carlinkit_ctx_free(ctx);
+	carlinkit_exit();
+	PASS();
+}
+
+static void on_hotplug_unregister(bool connected, void *user)
+{
+	carlinkit_hotplug_unregister();
+	atomic_fetch_add(&hotplug_calls, 1);
+}
+
 static void test_hotplug_unregister_in_callback(void)
 {
 	TEST(hotplug_unregister_in_callback);
-	hotplug_calls = 0;
+	atomic_store(&hotplug_calls, 0);
 	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
 
 	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug_unregister, NULL),
 		  CARLINKIT_OK);
-	ASSERT_EQ(hotplug_calls, 1);
+	ASSERT_TRUE(wait_hotplug_calls(1));
 	ASSERT_EQ(fake_usb_hotplug_count(), 0);
 
 	/* Nothing is left registered, so this must not report BUSY */
 	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug, NULL), CARLINKIT_OK);
+	ASSERT_TRUE(wait_hotplug_calls(2));
 
 	carlinkit_exit();
 	ASSERT_EQ(fake_usb_hotplug_count(), 0);
+	PASS();
+}
+
+static void on_hotplug_connect(bool connected, void *user)
+{
+	hotplug_connected = connect_thread(user) != NULL;
+	atomic_fetch_add(&hotplug_calls, 1);
+}
+
+static void test_hotplug_connect_in_callback(void)
+{
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+
+	TEST(hotplug_connect_in_callback);
+	atomic_store(&hotplug_calls, 0);
+	carlinkit_config_init(&config);
+	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	ctx = carlinkit_ctx_new(&config);
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug_connect, ctx),
+		  CARLINKIT_OK);
+	ASSERT_TRUE(wait_hotplug_calls(1));
+	ASSERT_TRUE(hotplug_connected);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_CONNECTED);
+
+	carlinkit_hotplug_unregister();
+	carlinkit_ctx_free(ctx);
+	carlinkit_exit();
 	PASS();
 }
 
@@ -191,7 +299,10 @@ int main(void)
 	RUN_SUITE("Context", test_empty_icon_not_owned);
 	test_icon_copied();
 	RUN_SUITE("Hotplug", test_hotplug_device_present);
+	test_hotplug_while_idle();
+	test_hotplug_during_connect();
 	test_hotplug_unregister_in_callback();
+	test_hotplug_connect_in_callback();
 	RUN_SUITE("Connection", test_send_during_disconnect);
 	RUN_SUITE("Framing", test_framing);
 	RUN_SUITE("Session", test_session);

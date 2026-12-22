@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 7
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_MINOR 8
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -425,6 +425,15 @@ CARLINKIT_API void carlinkit_set_log_callback(carlinkit_log_cb callback,
 
 /*
  * Hotplug detection
+ *
+ * The callback runs on its own thread, and first reports a dongle that is
+ * already present.  Any function can be called from it, including
+ * carlinkit_connect().  Outside of the callback, carlinkit_hotplug_unregister()
+ * waits for a callback in progress.
+ *
+ * The USB reset during carlinkit_connect() is not reported.  A dongle that no
+ * application has open may restart every few seconds, which is reported as a
+ * disconnect and a connect.
  */
 CARLINKIT_API int carlinkit_hotplug_register(carlinkit_hotplug_cb callback,
 					     void *user);

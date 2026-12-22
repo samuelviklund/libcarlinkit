@@ -128,67 +128,21 @@ static libusb_device *find_device(void)
 }
 
 /*
- * Open USB device
- *
- * Performs a USB device reset before initialization to ensure a clean state.
- * This allows reconnection without physically unplugging the dongle.
- */
-/*
  * Retry interval when waiting for device to appear (milliseconds)
  */
 #define FIND_RETRY_INTERVAL_MS	 100
 #define USB_POST_RESET_SETTLE_MS 500
 
-int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
-		       atomic_int *cancel)
+/*
+ * Reset the device behind handle, which is closed, and open it again.
+ * elapsed_ms is how much of timeout_ms has been used already.
+ */
+static int reset_and_reopen(struct carlinkit_usb *usb,
+			    libusb_device_handle *handle, int elapsed_ms,
+			    int timeout_ms, atomic_int *cancel)
 {
 	libusb_device *dev;
-	libusb_device_handle *handle;
-	int elapsed_ms = 0;
 	int ret;
-
-	if (!g_usb_ctx)
-		return CARLINKIT_ERR_NOT_CONNECTED;
-
-	/* Find device, retrying until timeout */
-	dev = find_device();
-	while (!dev && elapsed_ms < timeout_ms) {
-		if (atomic_load(cancel) > 0)
-			return CARLINKIT_ERR_INTERRUPTED;
-		usleep(FIND_RETRY_INTERVAL_MS * 1000);
-		elapsed_ms += FIND_RETRY_INTERVAL_MS;
-		dev = find_device();
-	}
-	if (!dev) {
-		log_error("no Carlinkit device found");
-		return CARLINKIT_ERR_NOT_FOUND;
-	}
-
-	/* Open, detach kernel driver, reset, close */
-	ret = libusb_open(dev, &handle);
-	libusb_unref_device(dev);
-	if (ret < 0) {
-		log_error("failed to open device: %s", libusb_strerror(ret));
-		return CARLINKIT_ERR_USB;
-	}
-
-	if (libusb_kernel_driver_active(handle, 0) == 1) {
-		ret = libusb_detach_kernel_driver(handle, 0);
-		if (ret < 0)
-			log_warn("failed to detach kernel driver: %s",
-				 libusb_strerror(ret));
-	}
-
-	/*
-	 * Suppress hotplug events during and after reset — the device
-	 * will momentarily disappear from the bus and re-enumerate,
-	 * which fires spurious disconnect/connect events. These events
-	 * are queued by libusb and may be delivered much later (e.g.,
-	 * when the reader thread starts), so we use a time-based
-	 * cooldown rather than save/restore.
-	 */
-	atomic_store(&g_hotplug_suppress_until,
-		     carlinkit_get_time_ms() + timeout_ms);
 
 	log_info("resetting USB device");
 	ret = libusb_reset_device(handle);
@@ -202,7 +156,6 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
 		 */
 		log_info("device re-enumerated after reset");
 	} else if (ret < 0) {
-		atomic_store(&g_hotplug_suppress_until, (uint64_t)0);
 		log_error("failed to reset device: %s", libusb_strerror(ret));
 		return CARLINKIT_ERR_USB;
 	}
@@ -231,7 +184,6 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
 		libusb_unref_device(dev);
 	}
 	if (ret == LIBUSB_ERROR_NO_DEVICE) {
-		atomic_store(&g_hotplug_suppress_until, (uint64_t)0);
 		log_error("device not found after reset");
 		return CARLINKIT_ERR_NOT_FOUND;
 	}
@@ -303,6 +255,61 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
 	log_info("USB device opened");
 
 	return CARLINKIT_OK;
+}
+
+/*
+ * Open USB device
+ *
+ * Performs a USB device reset before initialization to ensure a clean state.
+ * This allows reconnection without physically unplugging the dongle.
+ */
+int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
+		       atomic_int *cancel)
+{
+	libusb_device *dev;
+	libusb_device_handle *handle;
+	int elapsed_ms = 0;
+	int ret;
+
+	if (!g_usb_ctx)
+		return CARLINKIT_ERR_NOT_CONNECTED;
+
+	/* Find device, retrying until timeout */
+	dev = find_device();
+	while (!dev && elapsed_ms < timeout_ms) {
+		if (atomic_load(cancel) > 0)
+			return CARLINKIT_ERR_INTERRUPTED;
+		usleep(FIND_RETRY_INTERVAL_MS * 1000);
+		elapsed_ms += FIND_RETRY_INTERVAL_MS;
+		dev = find_device();
+	}
+	if (!dev) {
+		log_error("no Carlinkit device found");
+		return CARLINKIT_ERR_NOT_FOUND;
+	}
+
+	/* Open, detach kernel driver, reset, close */
+	ret = libusb_open(dev, &handle);
+	libusb_unref_device(dev);
+	if (ret < 0) {
+		log_error("failed to open device: %s", libusb_strerror(ret));
+		return CARLINKIT_ERR_USB;
+	}
+
+	if (libusb_kernel_driver_active(handle, 0) == 1) {
+		ret = libusb_detach_kernel_driver(handle, 0);
+		if (ret < 0)
+			log_warn("failed to detach kernel driver: %s",
+				 libusb_strerror(ret));
+	}
+
+	/* The reset makes the device leave the bus and return, which is not
+	 * for the application to know about */
+	atomic_fetch_add(&g_hotplug_suppress, 1);
+	ret = reset_and_reopen(usb, handle, elapsed_ms, timeout_ms, cancel);
+	atomic_fetch_sub(&g_hotplug_suppress, 1);
+
+	return ret;
 }
 
 /*

@@ -6,6 +6,7 @@
 #ifndef CARLINKIT_FAKE_USB_H
 #define CARLINKIT_FAKE_USB_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 /*
@@ -31,6 +32,9 @@ int fake_usb_open_count(void);
 
 /* Number of times a handle was closed while in use, or used after close */
 int fake_usb_handle_misuse(void);
+
+/* Report the device as arrived or left to the thread that handles events */
+void fake_usb_hotplug_event(bool arrived);
 
 /* Number of hotplug callbacks currently registered */
 int fake_usb_hotplug_count(void);

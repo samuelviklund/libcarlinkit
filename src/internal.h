@@ -166,6 +166,7 @@ struct carlinkit_ctx {
 	/* State */
 	enum carlinkit_state state;
 	enum carlinkit_phone_type phone_type;
+	bool phone_plugged; /* also set for unsupported phone types */
 	pthread_mutex_t state_lock;
 
 	/* USB */
@@ -279,12 +280,17 @@ extern _Thread_local const struct carlinkit_ctx *g_current_ctx;
  * Global state
  */
 extern libusb_context *g_usb_ctx;
-extern libusb_hotplug_callback_handle g_hotplug_handle;
-extern carlinkit_hotplug_cb g_hotplug_callback;
-extern void *g_hotplug_user;
 extern pthread_mutex_t g_init_lock;
 extern int g_init_count;
-extern _Atomic uint64_t g_hotplug_suppress_until;
+
+/*
+ * Hotplug.  Events are ignored while g_hotplug_suppress is above zero.
+ */
+struct watcher;
+
+struct watcher *carlinkit_hotplug_stop_locked(void);
+void carlinkit_hotplug_finish(struct watcher *w);
+extern atomic_int g_hotplug_suppress;
 
 /*
  * Utility macros

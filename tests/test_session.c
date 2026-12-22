@@ -87,7 +87,7 @@ static bool wait_until(atomic_int *value, int unwanted)
 	return false;
 }
 
-static void queue_phone_plugged(void)
+static void queue_phone_plugged(uint32_t type)
 {
 	struct {
 		struct carlinkit_header hdr;
@@ -97,7 +97,7 @@ static void queue_phone_plugged(void)
 	carlinkit_set_magic(&msg.hdr, CARLINKIT_MAGIC);
 	carlinkit_set_type(&msg.hdr, CARLINKIT_WIRE_PLUGGED);
 	carlinkit_set_length(&msg.hdr, sizeof(msg.type));
-	msg.type = htole32(CARLINKIT_PHONE_WIRE_CARPLAY);
+	msg.type = htole32(type);
 	fake_usb_queue_read(&msg, sizeof(msg), 0);
 }
 
@@ -124,12 +124,37 @@ static void test_start_phone_connects(void)
 
 	pthread_create(&thread, NULL, start_thread, ctx);
 	usleep(300000);
-	queue_phone_plugged();
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
 	pthread_join(thread, NULL);
 
 	ASSERT_EQ(start_result, CARLINKIT_OK);
 	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
 	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_CARPLAY);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* Resetting the dongle does not help if the phone is not supported */
+static void test_start_unsupported_phone(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int opens;
+
+	TEST(start_accepts_unsupported_phone);
+	ctx = connect_ctx(1000);
+	ASSERT_NOT_NULL(ctx);
+	opens = fake_usb_open_count();
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(300000);
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_HICAR);
+	pthread_join(thread, NULL);
+
+	ASSERT_EQ(start_result, CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_open_count(), opens);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_NONE);
 
 	free_ctx(ctx);
 	PASS();
@@ -330,7 +355,7 @@ static void test_stop_in_callback(void)
 	/* From the reader thread */
 	cb.on_phone = on_phone_stop;
 	ASSERT_EQ(carlinkit_start(ctx, &cb), CARLINKIT_OK);
-	queue_phone_plugged();
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
 	ASSERT_TRUE(wait_until(&callback_result, 1));
 	ASSERT_EQ(atomic_load(&callback_result), CARLINKIT_ERR_BUSY);
 	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
@@ -418,6 +443,7 @@ static void test_drop_after_reset(void)
 void test_session(void)
 {
 	test_start_phone_connects();
+	test_start_unsupported_phone();
 	test_disconnect_cancels_wait();
 	test_disconnect_cancels_retry();
 	test_free_during_start();
