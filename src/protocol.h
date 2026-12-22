@@ -118,23 +118,13 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_WIRE_SOFTWARE_VERSION	 0xCC
 
 /*
- * Open message flags
- */
-#define CARLINKIT_OPEN_INIT  0x01
-#define CARLINKIT_OPEN_ACK   0x02
-#define CARLINKIT_OPEN_START 0x03
-#define CARLINKIT_OPEN_STOP  0x04
-
-/*
- * Command values (from node-carplay CommandMapping)
+ * Command values (from node-carplay CommandMapping), except those that are
+ * public in enum carlinkit_command
  */
 #define CARLINKIT_CMD_INVALID		    0
 #define CARLINKIT_CMD_START_RECORD_AUDIO    1
 #define CARLINKIT_CMD_STOP_RECORD_AUDIO	    2
 #define CARLINKIT_CMD_REQUEST_HOST_UI	    3
-#define CARLINKIT_CMD_SIRI		    5
-#define CARLINKIT_CMD_MIC		    7
-#define CARLINKIT_CMD_FRAME		    12
 #define CARLINKIT_CMD_BOX_MIC		    15
 #define CARLINKIT_CMD_ENABLE_NIGHT_MODE	    16
 #define CARLINKIT_CMD_DISABLE_NIGHT_MODE    17
@@ -146,15 +136,8 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_CMD_RIGHT		    101
 #define CARLINKIT_CMD_SELECT_DOWN	    104
 #define CARLINKIT_CMD_SELECT_UP		    105
-#define CARLINKIT_CMD_BACK		    106
 #define CARLINKIT_CMD_UP		    113
 #define CARLINKIT_CMD_DOWN		    114
-#define CARLINKIT_CMD_HOME		    200
-#define CARLINKIT_CMD_PLAY		    201
-#define CARLINKIT_CMD_PAUSE		    202
-#define CARLINKIT_CMD_PLAY_OR_PAUSE	    203
-#define CARLINKIT_CMD_NEXT		    204
-#define CARLINKIT_CMD_PREV		    205
 #define CARLINKIT_CMD_ACCEPT_PHONE	    300
 #define CARLINKIT_CMD_REJECT_PHONE	    301
 #define CARLINKIT_CMD_REQUEST_VIDEO_FOCUS   500
@@ -180,23 +163,6 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_AUDIO_WIRE_NAV   0x02
 #define CARLINKIT_AUDIO_WIRE_SIRI  0x03
 #define CARLINKIT_AUDIO_WIRE_PHONE 0x04
-
-/*
- * Audio command values (1-byte payload in AUDIO message)
- */
-#define CARLINKIT_AUDIO_CMD_OUTPUT_START    1
-#define CARLINKIT_AUDIO_CMD_OUTPUT_STOP	    2
-#define CARLINKIT_AUDIO_CMD_INPUT_CONFIG    3
-#define CARLINKIT_AUDIO_CMD_PHONECALL_START 4
-#define CARLINKIT_AUDIO_CMD_PHONECALL_STOP  5
-#define CARLINKIT_AUDIO_CMD_NAVI_START	    6
-#define CARLINKIT_AUDIO_CMD_NAVI_STOP	    7
-#define CARLINKIT_AUDIO_CMD_SIRI_START	    8
-#define CARLINKIT_AUDIO_CMD_SIRI_STOP	    9
-#define CARLINKIT_AUDIO_CMD_MEDIA_START	    10
-#define CARLINKIT_AUDIO_CMD_MEDIA_STOP	    11
-#define CARLINKIT_AUDIO_CMD_ALERT_START	    12
-#define CARLINKIT_AUDIO_CMD_ALERT_STOP	    13
 
 /*
  * Phone type values (flags field of PHONE_TYPE message)

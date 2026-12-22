@@ -434,18 +434,3 @@ int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 
 	return transferred;
 }
-
-/*
- * Write to USB (thread-safe)
- */
-int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
-			size_t len, int timeout_ms)
-{
-	int ret;
-
-	pthread_mutex_lock(&usb->write_lock);
-	ret = carlinkit_usb_write_locked(usb, data, len, timeout_ms);
-	pthread_mutex_unlock(&usb->write_lock);
-
-	return ret;
-}

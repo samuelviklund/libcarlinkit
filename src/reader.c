@@ -105,8 +105,8 @@ enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type)
  */
 int map_audio_command(uint8_t wire_cmd)
 {
-	if (wire_cmd >= CARLINKIT_AUDIO_CMD_OUTPUT_START &&
-	    wire_cmd <= CARLINKIT_AUDIO_CMD_ALERT_STOP)
+	if (wire_cmd >= CARLINKIT_AUDIO_OUTPUT_START &&
+	    wire_cmd <= CARLINKIT_AUDIO_ALERT_STOP)
 		return (int)wire_cmd;
 	return -1;
 }

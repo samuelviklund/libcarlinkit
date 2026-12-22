@@ -92,8 +92,6 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
 void carlinkit_usb_close(struct carlinkit_usb *usb);
 int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 		       int timeout_ms);
-int carlinkit_usb_write(struct carlinkit_usb *usb, const uint8_t *data,
-			size_t len, int timeout_ms);
 int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 			       size_t len, int timeout_ms);
 
@@ -221,10 +219,6 @@ int carlinkit_send_header(struct carlinkit_ctx *ctx, uint32_t type,
 			  uint32_t length);
 int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 			   const uint8_t *data, size_t len);
-int carlinkit_recv_header(struct carlinkit_ctx *ctx,
-			  struct carlinkit_header *hdr, int timeout_ms);
-int carlinkit_recv_payload(struct carlinkit_ctx *ctx, uint8_t *data, size_t len,
-			   int timeout_ms);
 
 /*
  * Initialization sequence

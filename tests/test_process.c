@@ -423,7 +423,7 @@ static void test_process_audio_command(void)
 
 	/* 1-byte payload = audio command */
 	payload = make_audio_cmd_payload(4, CARLINKIT_AUDIO_WIRE_MEDIA,
-					 CARLINKIT_AUDIO_CMD_MEDIA_START,
+					 CARLINKIT_AUDIO_MEDIA_START,
 					 &payload_len);
 	ASSERT_NOT_NULL(payload);
 
