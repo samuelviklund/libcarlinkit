@@ -36,6 +36,18 @@ add_compile_options(
     -Wmissing-include-dirs
 )
 
+# Sanitizers (opt-in): -DCARLINKIT_SANITIZE=address,undefined  or  thread
+set(CARLINKIT_SANITIZE "" CACHE STRING
+    "Build with sanitizers, e.g. 'address,undefined' or 'thread'")
+if(CARLINKIT_SANITIZE)
+    message(STATUS "Sanitizers: ${CARLINKIT_SANITIZE}")
+    add_compile_options(-fsanitize=${CARLINKIT_SANITIZE}
+                        -fno-sanitize-recover=all
+                        -fno-omit-frame-pointer -g)
+    string(APPEND CMAKE_EXE_LINKER_FLAGS " -fsanitize=${CARLINKIT_SANITIZE}")
+    string(APPEND CMAKE_SHARED_LINKER_FLAGS " -fsanitize=${CARLINKIT_SANITIZE}")
+endif()
+
 # Debug options
 if(CARLINKIT_DEBUG)
     add_compile_definitions(CARLINKIT_LOG_LEVEL=5)
