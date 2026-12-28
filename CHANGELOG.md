@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+
+### Bug Fixes
+
+- Fix `fps_current` of `carlinkit_get_stats` keeping its last value after video stopped. CarPlay only sends frames when the screen changes, so a still screen was reported at the rate of the last animation
+
 ## 0.11.0
 
 ### New Features

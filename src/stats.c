@@ -75,6 +75,29 @@ void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats,
 }
 
 /*
+ * Current frame rate.  The caller holds fps_lock.
+ *
+ * fps_current is only updated when a frame arrives, so it is out of date once
+ * the window it was to be followed by has run its full length.  From then on
+ * the rate is that of the frames since, which falls to zero when video stops.
+ */
+uint32_t
+carlinkit_stats_fps_current(const struct carlinkit_stats_internal *stats,
+			    uint64_t now)
+{
+	uint64_t elapsed;
+
+	if (now <= stats->fps_last_time_ms)
+		return stats->fps_current;
+
+	elapsed = now - stats->fps_last_time_ms;
+	if (elapsed < CARLINKIT_FPS_WINDOW_MS)
+		return stats->fps_current;
+
+	return (uint32_t)(((uint64_t)stats->fps_frame_count * 1000) / elapsed);
+}
+
+/*
  * Record audio packet
  */
 void carlinkit_stats_audio_packet(struct carlinkit_stats_internal *stats,

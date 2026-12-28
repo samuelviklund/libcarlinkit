@@ -1224,7 +1224,7 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 	now = carlinkit_get_time_ms();
 	start_time = ctx->stats.start_time_ms;
 	stats->fps_average = 0;
-	stats->fps_current = ctx->stats.fps_current;
+	stats->fps_current = carlinkit_stats_fps_current(&ctx->stats, now);
 	if (start_time > 0 && now > start_time) {
 		uint64_t elapsed = now - start_time;
 		if (elapsed > 0) {

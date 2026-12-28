@@ -282,6 +282,33 @@ static void test_process_video_stats(void)
 	PASS();
 }
 
+static void test_stats_fps_current(void)
+{
+	struct carlinkit_stats_internal stats = { 0 };
+
+	TEST(stats_fps_current);
+
+	/* A window that ended at 10000 with 29 fps, and 10 frames since */
+	stats.fps_current = 29;
+	stats.fps_last_time_ms = 10000;
+	stats.fps_frame_count = 10;
+
+	/* Within the next window the last result stands */
+	ASSERT_EQ(carlinkit_stats_fps_current(&stats, 10000), 29);
+	ASSERT_EQ(carlinkit_stats_fps_current(&stats, 10999), 29);
+
+	/* After it, the rate is that of the frames since */
+	ASSERT_EQ(carlinkit_stats_fps_current(&stats, 11000), 10);
+	ASSERT_EQ(carlinkit_stats_fps_current(&stats, 12000), 5);
+	ASSERT_EQ(carlinkit_stats_fps_current(&stats, 25000), 0);
+
+	/* No frames since: video stopped */
+	stats.fps_frame_count = 0;
+	ASSERT_EQ(carlinkit_stats_fps_current(&stats, 11000), 0);
+
+	PASS();
+}
+
 /* --- Audio tests --- */
 
 static void test_process_audio_pcm(void)
@@ -1344,6 +1371,7 @@ void test_process(void)
 	test_process_video_length_mismatch();
 	test_process_video_zero_length();
 	test_process_video_stats();
+	test_stats_fps_current();
 
 	/* Audio */
 	test_process_audio_pcm();

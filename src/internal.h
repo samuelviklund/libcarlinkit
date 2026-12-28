@@ -153,6 +153,9 @@ int carlinkit_stats_init(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_reset(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats,
 				 size_t bytes);
+uint32_t
+carlinkit_stats_fps_current(const struct carlinkit_stats_internal *stats,
+			    uint64_t now);
 void carlinkit_stats_audio_packet(struct carlinkit_stats_internal *stats,
 				  size_t bytes);
 void carlinkit_stats_usb_read_error(struct carlinkit_stats_internal *stats);
