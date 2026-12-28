@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3
+
+### Improvements
+
+- Add libFuzzer harnesses for message processing and the JSON helpers, built with `CARLINKIT_FUZZ`
+
 ## 0.8.2
 
 ### Bug Fixes

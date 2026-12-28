@@ -45,9 +45,28 @@ sudo make install
 - `BUILD_SHARED_LIBS` - Build shared library (default: ON)
 - `BUILD_EXAMPLES` - Build example programs (default: ON)
 - `CARLINKIT_DEBUG` - Enable debug logging at compile time (default: OFF)
+- `CARLINKIT_FUZZ` - Build the libFuzzer harnesses in `tests/fuzz` (default: OFF, needs Clang)
 
 ```bash
 cmake -DCARLINKIT_DEBUG=ON ..
+```
+
+### Fuzzing
+
+```bash
+CC=clang cmake -B build-fuzz -DCARLINKIT_FUZZ=ON -DCARLINKIT_SANITIZE=address,undefined
+cmake --build build-fuzz
+cd build-fuzz
+mkdir -p corpus_process corpus_json
+./tests/fuzz/fuzz_process -max_total_time=1200 -jobs=$(nproc) -workers=$(nproc) corpus_process
+./tests/fuzz/fuzz_json -max_total_time=300 -jobs=$(nproc) -workers=$(nproc) corpus_json
+```
+
+Each worker writes its output to `fuzz-N.log`. After a run, this prints nothing
+if no problem was found:
+
+```bash
+grep -lE "ERROR|SUMMARY" fuzz-*.log; ls crash-* 2>/dev/null
 ```
 
 ## Usage

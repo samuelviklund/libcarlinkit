@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(libcarlinkit
-    VERSION 0.8.2
+    VERSION 0.8.3
     DESCRIPTION "Carlinkit dongle communication library"
     LANGUAGES C
 )
@@ -46,6 +46,18 @@ if(CARLINKIT_SANITIZE)
                         -fno-omit-frame-pointer -g)
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -fsanitize=${CARLINKIT_SANITIZE}")
     string(APPEND CMAKE_SHARED_LINKER_FLAGS " -fsanitize=${CARLINKIT_SANITIZE}")
+endif()
+
+# Fuzzing (opt-in, needs Clang): -DCARLINKIT_FUZZ=ON, usually together with
+# -DCARLINKIT_SANITIZE=address,undefined
+option(CARLINKIT_FUZZ "Build libFuzzer harnesses" OFF)
+if(CARLINKIT_FUZZ)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "CARLINKIT_FUZZ needs Clang (CC=clang)")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link)
+    string(APPEND CMAKE_EXE_LINKER_FLAGS " -fsanitize=fuzzer-no-link")
+    string(APPEND CMAKE_SHARED_LINKER_FLAGS " -fsanitize=fuzzer-no-link")
 endif()
 
 # Debug options
@@ -165,9 +177,7 @@ install(FILES
 
 # Tests
 option(BUILD_TESTS "Build unit tests" ON)
-if(BUILD_TESTS)
-    enable_testing()
-
+if(BUILD_TESTS OR CARLINKIT_FUZZ)
     # Non-installed static twin built with default visibility so the tests
     # can call internal helpers (json_get_string, carlinkit_process_*, ...)
     # that the shared library now hides. Compiles the sources a second time.
@@ -184,8 +194,13 @@ if(BUILD_TESTS)
         Threads::Threads
     )
     target_compile_definitions(carlinkit_testlib PRIVATE _GNU_SOURCE CARLINKIT_BUILD)
-
+endif()
+if(BUILD_TESTS)
+    enable_testing()
     add_subdirectory(tests)
+endif()
+if(CARLINKIT_FUZZ)
+    add_subdirectory(tests/fuzz)
 endif()
 
 # Examples
@@ -201,5 +216,6 @@ message(STATUS "  Build type:     ${CMAKE_BUILD_TYPE}")
 message(STATUS "  Shared libs:    ${BUILD_SHARED_LIBS}")
 message(STATUS "  Examples:       ${BUILD_EXAMPLES}")
 message(STATUS "  Tests:          ${BUILD_TESTS}")
+message(STATUS "  Fuzzing:        ${CARLINKIT_FUZZ}")
 message(STATUS "  Debug logging:  ${CARLINKIT_DEBUG}")
 message(STATUS "")
