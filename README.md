@@ -259,10 +259,12 @@ for (;;) {
 A timeout of 0 returns at once and a negative one waits without limit. Every
 callback has a message type; see `enum carlinkit_msg_type`.
 
-The queue holds 256 messages. When it is full the oldest message is dropped,
-whatever its type, so an application that falls behind can miss a phone or
-disconnect message. `queue_drops` of `carlinkit_get_stats` counts them. Fetch
-messages promptly, or use callbacks.
+The queue holds 256 messages. When it is full, the oldest video or audio
+message is dropped to make room, so an application that falls behind loses
+stream data but keeps notifications such as a phone or a disconnect.
+`queue_drops` of `carlinkit_get_stats` counts the drops. A queue that holds
+nothing but notifications drops new video and audio, and replaces the oldest
+notification with a new one.
 
 ### Hotplug
 

@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 12
-#define CARLINKIT_VERSION_PATCH 0
+#define CARLINKIT_VERSION_PATCH 1
 
 /*
  * Error codes
@@ -533,6 +533,9 @@ CARLINKIT_API int carlinkit_stop(struct carlinkit_ctx *ctx);
  * Pass NULL callbacks to carlinkit_start().  After carlinkit_stop() or
  * carlinkit_disconnect(), carlinkit_recv_message() returns the remaining
  * messages and then CARLINKIT_ERR_NOT_CONNECTED, also if it was waiting.
+ *
+ * The queue holds a limited number of messages.  When it is full the oldest
+ * video or audio message is dropped first, so that notifications are kept.
  */
 CARLINKIT_API int carlinkit_recv_message(struct carlinkit_ctx *ctx,
 					 struct carlinkit_msg *msg,

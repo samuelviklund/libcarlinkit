@@ -2,6 +2,7 @@
 
 #include "test.h"
 #include "internal.h"
+#include <stdlib.h>
 
 static void test_queue_push_pop(void)
 {
@@ -105,6 +106,104 @@ static void test_queue_overflow_drops(void)
 	PASS();
 }
 
+/* An audio message that owns its data and carries a number */
+static void push_audio(struct carlinkit_msg_queue *queue, size_t number)
+{
+	struct carlinkit_msg in = { 0 };
+
+	in.type = CARLINKIT_MSG_AUDIO;
+	in.audio.pcm_data = malloc(4);
+	in.audio.pcm_len = number;
+	carlinkit_queue_push(queue, &in);
+}
+
+/*
+ * A phone notification followed by more audio than the queue holds: the
+ * notification stays and the oldest audio goes
+ */
+static void test_queue_overflow_keeps_notifications(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg in = { 0 };
+	struct carlinkit_msg out;
+	size_t i;
+
+	TEST(queue_overflow_keeps_notifications);
+	carlinkit_queue_init(&queue);
+
+	in.type = CARLINKIT_MSG_PHONE;
+	in.phone = CARLINKIT_PHONE_CARPLAY;
+	carlinkit_queue_push(&queue, &in);
+	for (i = 1; i <= CARLINKIT_QUEUE_MAX_SIZE + 1; i++)
+		push_audio(&queue, i);
+
+	ASSERT_EQ(queue.count, CARLINKIT_QUEUE_MAX_SIZE);
+	ASSERT_EQ(queue.drops, 2);
+
+	ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_OK);
+	ASSERT_EQ(out.type, CARLINKIT_MSG_PHONE);
+	ASSERT_EQ(out.phone, CARLINKIT_PHONE_CARPLAY);
+
+	/* The rest is audio 3 and up, in order */
+	for (i = 3; i <= CARLINKIT_QUEUE_MAX_SIZE + 1; i++) {
+		ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_OK);
+		ASSERT_EQ(out.type, CARLINKIT_MSG_AUDIO);
+		ASSERT_EQ(out.audio.pcm_len, i);
+		carlinkit_msg_free(&out);
+	}
+	ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_ERR_TIMEOUT);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
+/* Audio is dropped from the middle and the end of the queue as well */
+static void test_queue_overflow_drops_audio_anywhere(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg in = { 0 };
+	struct carlinkit_msg out;
+	int i;
+
+	TEST(queue_overflow_drops_audio_anywhere);
+	carlinkit_queue_init(&queue);
+
+	in.type = CARLINKIT_MSG_STATE;
+	in.state = CARLINKIT_STATE_STREAMING;
+	for (i = 0; i < CARLINKIT_QUEUE_MAX_SIZE - 1; i++)
+		carlinkit_queue_push(&queue, &in);
+	push_audio(&queue, 1);
+
+	/* The audio at the end makes room for a notification */
+	in.type = CARLINKIT_MSG_DISCONNECT;
+	in.disconnect = CARLINKIT_DISCONNECT_UNPLUGGED;
+	carlinkit_queue_push(&queue, &in);
+	ASSERT_EQ(queue.count, CARLINKIT_QUEUE_MAX_SIZE);
+	ASSERT_EQ(queue.drops, 1);
+
+	/* With only notifications left, new audio is dropped */
+	push_audio(&queue, 2);
+	ASSERT_EQ(queue.count, CARLINKIT_QUEUE_MAX_SIZE);
+	ASSERT_EQ(queue.drops, 2);
+
+	for (i = 0; i < CARLINKIT_QUEUE_MAX_SIZE - 1; i++) {
+		ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_OK);
+		ASSERT_EQ(out.type, CARLINKIT_MSG_STATE);
+	}
+	ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_OK);
+	ASSERT_EQ(out.type, CARLINKIT_MSG_DISCONNECT);
+	ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_ERR_TIMEOUT);
+
+	/* The queue still works after dropping its last message */
+	push_audio(&queue, 3);
+	ASSERT_EQ(carlinkit_queue_pop(&queue, &out, 0), CARLINKIT_OK);
+	ASSERT_EQ(out.audio.pcm_len, 3);
+	carlinkit_msg_free(&out);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
 static void test_queue_free_pending(void)
 {
 	struct carlinkit_msg_queue queue;
@@ -167,5 +266,7 @@ void test_queue(void)
 	test_queue_fifo_order();
 	test_queue_overflow_drops();
 	test_queue_overflow_newest_retained();
+	test_queue_overflow_keeps_notifications();
+	test_queue_overflow_drops_audio_anywhere();
 	test_queue_free_pending();
 }

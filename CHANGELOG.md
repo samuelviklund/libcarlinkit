@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.12.1
+
+### Bug Fixes
+
+- Fix the synchronous API losing notifications when the application falls behind: a full queue dropped its oldest message of any type, so 256 audio packets pushed out a phone, state or disconnect message. It now drops the oldest video or audio first
 
 ### Documentation
 

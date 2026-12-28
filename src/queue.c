@@ -98,7 +98,49 @@ void carlinkit_queue_reset(struct carlinkit_msg_queue *queue)
 }
 
 /*
+ * Video and audio data.  There is much of it, and losing some does less harm
+ * than losing a notification such as a phone or a disconnect.
+ */
+static bool is_stream_data(const struct carlinkit_msg *msg)
+{
+	return msg->type == CARLINKIT_MSG_VIDEO ||
+	       msg->type == CARLINKIT_MSG_AUDIO;
+}
+
+/*
+ * Take the oldest video or audio message out of the queue (caller must hold
+ * the queue lock).  Returns NULL when there is none.
+ */
+static struct carlinkit_msg_node *
+take_oldest_stream_data(struct carlinkit_msg_queue *queue)
+{
+	struct carlinkit_msg_node *prev = NULL;
+	struct carlinkit_msg_node *node = queue->head;
+
+	while (node && !is_stream_data(&node->msg)) {
+		prev = node;
+		node = node->next;
+	}
+	if (!node)
+		return NULL;
+
+	if (prev)
+		prev->next = node->next;
+	else
+		queue->head = node->next;
+	if (queue->tail == node)
+		queue->tail = prev;
+	queue->count--;
+
+	return node;
+}
+
+/*
  * Push message to queue
+ *
+ * A full queue makes room by dropping its oldest video or audio message.  When
+ * it only holds other messages, new video or audio is dropped instead, and any
+ * other new message replaces the oldest one.
  */
 int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 			 const struct carlinkit_msg *msg)
@@ -117,28 +159,33 @@ int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 
 	pthread_mutex_lock(&queue->lock);
 
-	/* Drop oldest message if queue is full */
 	if (queue->count >= CARLINKIT_QUEUE_MAX_SIZE && queue->head) {
-		old = queue->head;
-		queue->head = old->next;
-		if (!queue->head)
-			queue->tail = NULL;
-		queue->count--;
+		old = take_oldest_stream_data(queue);
+		if (!old && is_stream_data(msg)) {
+			old = node;
+			node = NULL;
+		} else if (!old) {
+			old = queue->head;
+			queue->head = old->next;
+			if (!queue->head)
+				queue->tail = NULL;
+			queue->count--;
+		}
 		queue->drops++;
 		first_drop = !queue->overflowing;
 		queue->overflowing = true;
 	}
 
-	if (queue->tail) {
-		queue->tail->next = node;
+	if (node) {
+		if (queue->tail)
+			queue->tail->next = node;
+		else
+			queue->head = node;
 		queue->tail = node;
-	} else {
-		queue->head = node;
-		queue->tail = node;
+		queue->count++;
+		pthread_cond_signal(&queue->not_empty);
 	}
-	queue->count++;
 
-	pthread_cond_signal(&queue->not_empty);
 	pthread_mutex_unlock(&queue->lock);
 
 	if (old) {
@@ -146,7 +193,7 @@ int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 		free(old);
 	}
 	if (first_drop)
-		log_warn("message queue full, dropping oldest messages");
+		log_warn("message queue full, dropping messages");
 
 	return CARLINKIT_OK;
 }

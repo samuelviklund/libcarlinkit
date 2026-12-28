@@ -32,12 +32,10 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 ### Sync queue `[M3]`
 
-- [ ] The queue (`src/queue.c`, 256 messages) drops the oldest message of any
-      type when full. 256 audio packets evict the phone and state
-      notifications, and can evict `CARLINKIT_MSG_DISCONNECT`. Drop queued
-      audio or video first, define what happens when only control messages
-      remain, and test delivery, ordering and the drop counter under load.
-      Sync mode only; the final application uses callbacks.
+- [x] A full queue (`src/queue.c`, 256 messages) drops its oldest video or
+      audio message first, so notifications are kept. When it only holds
+      notifications, new video and audio is dropped and a new notification
+      replaces the oldest.
 
 ### Testing `[H1, L1, L2]`
 
