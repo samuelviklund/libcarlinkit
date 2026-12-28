@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- `carlinkit_player` holds at most two seconds of video for its main thread. When that falls further behind, it drops what is queued, asks the dongle for a keyframe with `CARLINKIT_CMD_FRAME` and continues from there. The queue had no limit before
+
 ## 0.12.1
 
 ### Bug Fixes

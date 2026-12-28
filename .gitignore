@@ -22,5 +22,8 @@ compile_commands.json
 # Claude
 CLAUDE.md
 
+# Reviews
+REVIEW*.md
+
 # OS
 .DS_Store

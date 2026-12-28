@@ -1,8 +1,6 @@
 # libcarlinkit — TODO
 
-Open work after the 0.8.1 review of 2026-12-28 (commit `a436b42`). Bracketed
-IDs (`H`/`M`/`L`) are the finding severities from the v0.5.2 architecture
-review. Finished work is in `CHANGELOG.md`.
+Open work. Finished work is in `CHANGELOG.md`.
 
 Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
@@ -30,14 +28,14 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       number of resets is now `phone_retries` in `struct carlinkit_config`
       (0.9.0).
 
-### Sync queue `[M3]`
+### Sync queue
 
 - [x] A full queue (`src/queue.c`, 256 messages) drops its oldest video or
       audio message first, so notifications are kept. When it only holds
       notifications, new video and audio is dropped and a new notification
       replaces the oldest.
 
-### Testing `[H1, L1, L2]`
+### Testing
 
 - [x] libFuzzer harnesses over `carlinkit_process_message` and `json_get_*`
       in `tests/fuzz`, run under ASan and UBSan.
@@ -78,7 +76,7 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [ ] Test repeated reconnects, prolonged streaming and suspend/resume on
       physical dongles. Record dongle models, firmware, phone platforms and
       results, and publish them.
-- [x] ABI policy `[M6]`: one SONAME per minor release while 0.x, and
+- [x] ABI policy: one SONAME per minor release while 0.x, and
       `SameMinorVersion` in the version file. Decide the policy for 1.0.
 
 ---
@@ -90,10 +88,10 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [ ] Consider `-Wconversion`/`-Wsign-conversion` given the wire byte-math.
 - [ ] Clang with `-Wpedantic` warns about `##__VA_ARGS__` in the logging
       macros (`-Wgnu-zero-variadic-macro-arguments`).
-- [ ] `[L6]` `carlinkit_strerror` errno path assumes GNU `strerror_r`
+- [ ] `carlinkit_strerror` errno path assumes GNU `strerror_r`
       (breaks on musl); rarely hit.
-- [ ] `[L7]` `json_get_string`: no internal length bound, and it matches the
+- [ ] `json_get_string`: no internal length bound, and it matches the
       key anywhere in the text, also inside a string value; safe only because
       callers null-terminate.
-- [ ] `[L9]` CHANGELOG says "20 tests" where 19 are listed and the commit
+- [ ] CHANGELOG says "20 tests" where 19 are listed and the commit
       says 21; stale "0.4.0" comment at `test_errors.c:47`.

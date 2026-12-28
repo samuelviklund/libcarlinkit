@@ -22,9 +22,13 @@
  * behind when it gets every position */
 #define TOUCH_MOVE_INTERVAL_NS (SDL_NS_PER_SECOND / 60)
 
+/* Video that may wait for the main thread: two seconds at 30 fps */
+#define VIDEO_QUEUE_MAX 60
+
 /* H.264 data on its way from the USB reader thread to the main thread */
 struct video_packet {
 	struct video_packet *next;
+	bool resync; /* the first after a gap: the decoder must start over */
 	size_t len;
 	uint8_t data[];
 };
@@ -48,12 +52,15 @@ struct player {
 	SDL_Mutex *queue_lock;
 	struct video_packet *queue_head;
 	struct video_packet *queue_tail;
+	size_t queue_count;
 
 	AVCodecContext *decoder;
 	AVPacket *packet;
 	AVFrame *frame;
 
 	/* Only used on the USB reader thread, apart from setup and cleanup */
+	bool waiting_keyframe;
+	unsigned int skipped;
 	SDL_AudioStream *streams[AUDIO_CHANNEL_COUNT];
 	SDL_AudioSpec specs[AUDIO_CHANNEL_COUNT];
 	struct volume_ramp ramps[AUDIO_CHANNEL_COUNT];
@@ -67,23 +74,97 @@ static void push_event(Uint32 type)
 	SDL_PushEvent(&event);
 }
 
+static struct video_packet *take_queue(struct player *player)
+{
+	struct video_packet *head;
+
+	SDL_LockMutex(player->queue_lock);
+	head = player->queue_head;
+	player->queue_head = NULL;
+	player->queue_tail = NULL;
+	player->queue_count = 0;
+	SDL_UnlockMutex(player->queue_lock);
+
+	return head;
+}
+
+static void free_queue(struct video_packet *pkt)
+{
+	while (pkt) {
+		struct video_packet *next = pkt->next;
+
+		free(pkt);
+		pkt = next;
+	}
+}
+
+/*
+ * Whether H.264 data starts with a parameter set, as a keyframe from the
+ * dongle does.  The decoder can start from such a frame.
+ */
+static bool starts_keyframe(const uint8_t *data, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i + 3 < len; i++) {
+		if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)
+			return (data[i + 3] & 0x1f) == 7;
+	}
+
+	return false;
+}
+
 /*
  * Video callback - decoding here would hold up the audio, so only queue the
- * data for the main thread
+ * data for the main thread.
+ *
+ * When the main thread falls too far behind, the queue is dropped.  A frame
+ * needs the ones before it, so video is then skipped up to a keyframe, which
+ * the dongle sends when asked.
  */
 static void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
 		     size_t nal_len, uint8_t nal_type, void *user)
 {
 	struct player *player = user;
+	struct video_packet *dropped = NULL;
 	struct video_packet *pkt;
+	bool resync = false;
 
-	(void)ctx;
 	(void)nal_type;
+
+	SDL_LockMutex(player->queue_lock);
+	if (player->queue_count >= VIDEO_QUEUE_MAX) {
+		dropped = player->queue_head;
+		player->queue_head = NULL;
+		player->queue_tail = NULL;
+		player->queue_count = 0;
+	}
+	SDL_UnlockMutex(player->queue_lock);
+
+	if (dropped) {
+		fprintf(stderr, "Video is behind, skipping to a keyframe\n");
+		free_queue(dropped);
+		player->waiting_keyframe = true;
+		player->skipped = 0;
+	}
+
+	if (player->waiting_keyframe) {
+		if (!starts_keyframe(nal_data, nal_len)) {
+			/* Ask again now and then: a request may get lost */
+			if (player->skipped++ % VIDEO_QUEUE_MAX == 0)
+				carlinkit_send_command(ctx,
+						       CARLINKIT_CMD_FRAME);
+			return;
+		}
+		player->waiting_keyframe = false;
+		resync = true;
+	}
 
 	/* The decoder reads a few bytes past the end, which must be zero */
 	pkt = calloc(1, sizeof(*pkt) + nal_len + AV_INPUT_BUFFER_PADDING_SIZE);
 	if (!pkt)
 		return;
+	pkt->resync = resync;
 	pkt->len = nal_len;
 	memcpy(pkt->data, nal_data, nal_len);
 
@@ -93,6 +174,7 @@ static void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
 	else
 		player->queue_head = pkt;
 	player->queue_tail = pkt;
+	player->queue_count++;
 	SDL_UnlockMutex(player->queue_lock);
 
 	push_event(player->video_event);
@@ -255,29 +337,6 @@ static int connect_thread(void *data)
 	return 0;
 }
 
-static struct video_packet *take_queue(struct player *player)
-{
-	struct video_packet *head;
-
-	SDL_LockMutex(player->queue_lock);
-	head = player->queue_head;
-	player->queue_head = NULL;
-	player->queue_tail = NULL;
-	SDL_UnlockMutex(player->queue_lock);
-
-	return head;
-}
-
-static void free_queue(struct video_packet *pkt)
-{
-	while (pkt) {
-		struct video_packet *next = pkt->next;
-
-		free(pkt);
-		pkt = next;
-	}
-}
-
 static void upload_frame(struct player *player)
 {
 	AVFrame *frame = player->frame;
@@ -319,6 +378,8 @@ static bool decode_queue(struct player *player)
 	struct video_packet *pkt;
 
 	for (pkt = head; pkt; pkt = pkt->next) {
+		if (pkt->resync)
+			avcodec_flush_buffers(player->decoder);
 		player->packet->data = pkt->data;
 		player->packet->size = (int)pkt->len;
 		if (avcodec_send_packet(player->decoder, player->packet) < 0)
