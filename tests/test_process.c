@@ -33,6 +33,7 @@ static void free_test_ctx(struct carlinkit_ctx *ctx)
 	if (!ctx)
 		return;
 	carlinkit_queue_free(&ctx->msg_queue);
+	carlinkit_media_reset(ctx);
 	pthread_mutex_destroy(&ctx->stats.fps_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->dongle_firmware_version);
@@ -657,6 +658,209 @@ static void test_dispatch_media_json(void)
 	PASS();
 }
 
+/*
+ * Process a media update and return the media info it leads to in *msg, to be
+ * freed by the caller.  Returns false if there is none.
+ */
+static bool media_update(struct carlinkit_ctx *ctx, const char *json,
+			 struct carlinkit_msg *msg)
+{
+	struct carlinkit_header hdr;
+	size_t len = 4 + strlen(json) + 1;
+	uint8_t *payload = calloc(1, len);
+	int ret;
+
+	if (!payload)
+		return false;
+	payload[0] = 1; /* MEDIA_SUBTYPE_DATA */
+	memcpy(payload + 4, json, strlen(json));
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_MEDIA);
+	carlinkit_set_length(&hdr, (uint32_t)len);
+	ret = carlinkit_process_message(ctx, &hdr, payload);
+	free(payload);
+
+	return ret == CARLINKIT_OK &&
+	       carlinkit_queue_pop(&ctx->msg_queue, msg, 0) == CARLINKIT_OK &&
+	       msg->type == CARLINKIT_MSG_MEDIA;
+}
+
+/* As sent by the dongle for a track in Spotify */
+#define MEDIA_FULL                                                   \
+	"{\"MediaSongName\":\"Payphone\","                           \
+	"\"MediaAlbumName\":\"Overexposed (Deluxe)\","               \
+	"\"MediaArtistName\":\"Maroon 5, Wiz Khalifa\","             \
+	"\"MediaAPPName\":\"Spotify\",\"MediaSongDuration\":231387," \
+	"\"MediaSongPlayTime\":24533,\"MediaPlayStatus\":1}"
+
+static void test_media_delta(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_msg msg;
+
+	TEST(media_delta_keeps_other_fields);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_TRUE(media_update(ctx, MEDIA_FULL, &msg));
+	ASSERT_STR_EQ(msg.media.app_name, "Spotify");
+	carlinkit_msg_free(&msg);
+
+	ASSERT_TRUE(media_update(ctx, "{\"MediaSongPlayTime\":24986}", &msg));
+	ASSERT_STR_EQ(msg.media.title, "Payphone");
+	ASSERT_STR_EQ(msg.media.artist, "Maroon 5, Wiz Khalifa");
+	ASSERT_STR_EQ(msg.media.album, "Overexposed (Deluxe)");
+	ASSERT_STR_EQ(msg.media.app_name, "Spotify");
+	ASSERT_EQ(msg.media.duration_ms, 231387);
+	ASSERT_EQ(msg.media.position_ms, 24986);
+	ASSERT_TRUE(msg.media.is_playing);
+	carlinkit_msg_free(&msg);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_media_empty_clears(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_msg msg;
+
+	TEST(media_empty_value_clears);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_TRUE(media_update(ctx, MEDIA_FULL, &msg));
+	carlinkit_msg_free(&msg);
+
+	ASSERT_TRUE(media_update(ctx,
+				 "{\"MediaSongName\":\"\","
+				 "\"MediaAlbumName\":\"\","
+				 "\"MediaArtistName\":\"\","
+				 "\"MediaAPPName\":\"Instagram\","
+				 "\"MediaSongDuration\":0,"
+				 "\"MediaSongPlayTime\":0}",
+				 &msg));
+	ASSERT_NULL(msg.media.title);
+	ASSERT_NULL(msg.media.artist);
+	ASSERT_NULL(msg.media.album);
+	ASSERT_STR_EQ(msg.media.app_name, "Instagram");
+	ASSERT_EQ(msg.media.duration_ms, 0);
+	ASSERT_EQ(msg.media.position_ms, 0);
+	ASSERT_TRUE(msg.media.is_playing);
+	carlinkit_msg_free(&msg);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_media_play_status(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_msg msg;
+
+	TEST(media_play_status);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_TRUE(media_update(ctx, MEDIA_FULL, &msg));
+	ASSERT_TRUE(msg.media.is_playing);
+	carlinkit_msg_free(&msg);
+
+	/* 2 is paused */
+	ASSERT_TRUE(media_update(
+		ctx, "{\"MediaSongPlayTime\":10826,\"MediaPlayStatus\":2}",
+		&msg));
+	ASSERT_TRUE(!msg.media.is_playing);
+	carlinkit_msg_free(&msg);
+	ASSERT_TRUE(media_update(ctx, "{\"MediaSongPlayTime\":10826}", &msg));
+	ASSERT_TRUE(!msg.media.is_playing);
+	carlinkit_msg_free(&msg);
+
+	ASSERT_TRUE(media_update(
+		ctx, "{\"MediaSongPlayTime\":11720,\"MediaPlayStatus\":1}",
+		&msg));
+	ASSERT_TRUE(msg.media.is_playing);
+	carlinkit_msg_free(&msg);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_media_lyrics(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_msg msg;
+
+	TEST(media_title_from_lyrics);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_TRUE(media_update(ctx, MEDIA_FULL, &msg));
+	carlinkit_msg_free(&msg);
+
+	/* The next track: no title, and the album is the old one */
+	ASSERT_TRUE(media_update(ctx,
+				 "{\"MediaLyrics\":\"Misery Business\","
+				 "\"MediaArtistName\":\"Paramore\","
+				 "\"MediaSongPlayTime\":565}",
+				 &msg));
+	ASSERT_STR_EQ(msg.media.title, "Misery Business");
+	ASSERT_STR_EQ(msg.media.artist, "Paramore");
+	ASSERT_NULL(msg.media.album);
+	ASSERT_EQ(msg.media.position_ms, 565);
+	carlinkit_msg_free(&msg);
+
+	/* Without the artist it is not taken for a title */
+	ASSERT_TRUE(media_update(ctx, "{\"MediaLyrics\":\"la la la\"}", &msg));
+	ASSERT_STR_EQ(msg.media.title, "Misery Business");
+	carlinkit_msg_free(&msg);
+
+	/* The same title again keeps an album that came since */
+	ASSERT_TRUE(media_update(ctx, "{\"MediaAlbumName\":\"Riot!\"}", &msg));
+	carlinkit_msg_free(&msg);
+	ASSERT_TRUE(media_update(ctx,
+				 "{\"MediaLyrics\":\"Misery Business\","
+				 "\"MediaArtistName\":\"Paramore\"}",
+				 &msg));
+	ASSERT_STR_EQ(msg.media.album, "Riot!");
+	carlinkit_msg_free(&msg);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_media_reset_on_unplug(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_header hdr;
+	struct carlinkit_msg msg;
+
+	TEST(media_reset_on_unplug);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_TRUE(media_update(ctx, MEDIA_FULL, &msg));
+	carlinkit_msg_free(&msg);
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_UNPLUGGED);
+	carlinkit_set_length(&hdr, 0);
+	ASSERT_EQ(carlinkit_process_message(ctx, &hdr, NULL), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_PHONE);
+
+	ASSERT_TRUE(media_update(ctx, "{\"MediaSongPlayTime\":100}", &msg));
+	ASSERT_NULL(msg.media.title);
+	ASSERT_NULL(msg.media.app_name);
+	ASSERT_EQ(msg.media.duration_ms, 0);
+	ASSERT_TRUE(!msg.media.is_playing);
+	carlinkit_msg_free(&msg);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 static void test_dispatch_dongle_info(void)
 {
 	struct carlinkit_ctx *ctx;
@@ -1033,6 +1237,11 @@ void test_process(void)
 	test_dispatch_phone_unplugged();
 	test_dispatch_command_host_ui();
 	test_dispatch_media_json();
+	test_media_delta();
+	test_media_empty_clears();
+	test_media_play_status();
+	test_media_lyrics();
+	test_media_reset_on_unplug();
 	test_dispatch_dongle_info();
 	test_dispatch_album_cover();
 	test_dispatch_unknown_type();

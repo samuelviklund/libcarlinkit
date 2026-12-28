@@ -32,7 +32,9 @@ static void test_json_get_string_empty_value(void)
 
 	TEST(json_get_string_empty_value);
 	val = json_get_string("{\"name\":\"\"}", "name");
-	ASSERT_NULL(val); /* empty strings return NULL */
+	ASSERT_NOT_NULL(val);
+	ASSERT_STR_EQ(val, "");
+	free(val);
 	PASS();
 }
 

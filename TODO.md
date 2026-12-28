@@ -64,6 +64,15 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 ## Before 1.0
 
+- [ ] Media info was worked out from Spotify on CarPlay only. Check other
+      applications and Android Auto, in particular that `MediaLyrics` sent
+      together with the artist is always the title and never a line of
+      lyrics.
+- [ ] A phone plugged in after start was accepted 5 times out of 5 with
+      `phone_retries = 0`, all within two minutes of starting. Test longer
+      waits (20 minutes) and unplugging and replugging within a session.
+- [ ] The dongle took 10.7 s to return after the reset in one run, against a
+      default `connect_ms` of 10000. Raise the default.
 - [ ] Test repeated reconnects, prolonged streaming and suspend/resume on
       physical dongles. Record dongle models, firmware, phone platforms and
       results, and publish them.

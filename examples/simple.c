@@ -87,9 +87,11 @@ static void on_media(struct carlinkit_ctx *ctx,
 	(void)ctx;
 	(void)user;
 
-	printf("Now playing: %s - %s\n",
+	printf("Now playing: %s - %s (%s, %s)\n",
 	       info->artist ? info->artist : "Unknown",
-	       info->title ? info->title : "Unknown");
+	       info->title ? info->title : "Unknown",
+	       info->album ? info->album : "Unknown",
+	       info->app_name ? info->app_name : "Unknown");
 	printf("  Progress: %u/%u ms, %s\n", info->position_ms,
 	       info->duration_ms, info->is_playing ? "playing" : "paused");
 }
@@ -158,6 +160,8 @@ static void print_usage(const char *prog)
 	printf("  -h <height>  Display height (default: 480)\n");
 	printf("  -f <fps>     Frame rate (default: 30)\n");
 	printf("  -b <name>    Box name (default: CarlinKit)\n");
+	printf("  -r <count>   Dongle resets while waiting for a phone "
+	       "(default: 5)\n");
 	printf("  -n           Enable night mode\n");
 	printf("  -l           Left-hand drive\n");
 	printf("  -d           Enable debug logging\n");
@@ -174,11 +178,14 @@ int main(int argc, char *argv[])
 	int opt;
 	bool debug = false;
 
+	/* Show each line at once, also when the output is piped */
+	setvbuf(stdout, NULL, _IOLBF, 0);
+
 	/* Initialize config with defaults */
 	carlinkit_config_init(&config);
 
 	/* Parse arguments */
-	while ((opt = getopt(argc, argv, "w:h:f:b:nld?")) != -1) {
+	while ((opt = getopt(argc, argv, "w:h:f:b:r:nld?")) != -1) {
 		switch (opt) {
 		case 'w':
 			config.display.width = atoi(optarg);
@@ -191,6 +198,9 @@ int main(int argc, char *argv[])
 			break;
 		case 'b':
 			config.box_name = optarg;
+			break;
+		case 'r':
+			config.phone_retries = atoi(optarg);
 			break;
 		case 'n':
 			config.night_mode = true;

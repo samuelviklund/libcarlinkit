@@ -602,6 +602,7 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	free(ctx->dongle_bt_address);
 	free(ctx->dongle_bt_name);
 	free(ctx->dongle_wifi_name);
+	carlinkit_media_reset(ctx);
 	free((void *)ctx->config.oem_icon.data);
 	free((void *)ctx->config.oem_icon.label);
 	carlinkit_queue_free(&ctx->msg_queue);
@@ -895,8 +896,9 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 		return CARLINKIT_ERR_PIPE;
 	}
 
-	/* Reset statistics */
+	/* Reset statistics and what the last session left behind */
 	carlinkit_stats_reset(&ctx->stats);
+	carlinkit_media_reset(ctx);
 
 	/* Start heartbeat thread FIRST (like reference code) */
 	if (ctx->config.timeouts.heartbeat_ms > 0) {
@@ -1174,6 +1176,7 @@ void carlinkit_msg_free(struct carlinkit_msg *msg)
 		free((void *)msg->media.title);
 		free((void *)msg->media.artist);
 		free((void *)msg->media.album);
+		free((void *)msg->media.app_name);
 		break;
 	case CARLINKIT_MSG_DONGLE_INFO:
 		free((void *)msg->dongle_info.firmware_version);

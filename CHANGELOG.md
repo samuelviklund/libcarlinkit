@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.10.0
+
+### Behavior Changes
+
+- Media info is the complete current state: the dongle only sends what changed, and those updates are now merged. Before, every field that an update left out was reported as unknown, zero or not playing
+
+### New Features
+
+- Add `app_name` to `struct carlinkit_media_info`
+
+### Bug Fixes
+
+- Fix paused media being reported as playing
+- Take the title of the next track from the dongle's `MediaLyrics` field when it sends no other
+
+### Improvements
+
+- Log the dongle's media JSON at debug level
+- Add a `-r` option to the `carlinkit_simple` example to set `phone_retries`, show the album and application, and print each line at once when its output is piped
+- Add tests for merging media info
+
 ## 0.9.0
 
 ### New Features

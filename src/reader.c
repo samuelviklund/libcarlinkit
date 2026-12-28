@@ -283,6 +283,9 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 #define MEDIA_SUBTYPE_DATA  1
 #define MEDIA_SUBTYPE_COVER 3
 
+/* MediaPlayStatus; 2 is paused */
+#define MEDIA_STATUS_PLAYING 1
+
 /*
  * Parse four hex digits of an escaped character.  Returns -1 if invalid.
  */
@@ -376,8 +379,8 @@ static void json_unescape(char *str)
 
 /*
  * Extract a JSON string value for the given key.
- * Returns an allocated string with escapes decoded, or NULL if not found.
- * Handles optional whitespace after colon.
+ * Returns an allocated string with escapes decoded, which may be empty, or
+ * NULL if not found.  Handles optional whitespace after colon.
  */
 char *json_get_string(const char *json, const char *key)
 {
@@ -425,9 +428,6 @@ char *json_get_string(const char *json, const char *key)
 	if (*end != '"')
 		return NULL;
 
-	if (end == start)
-		return NULL;
-
 	value = strndup(start, end - start);
 	if (value)
 		json_unescape(value);
@@ -473,16 +473,84 @@ long json_get_int(const char *json, const char *key, long fallback)
 	return value;
 }
 
+static void set_media_string(const char **field, char *value)
+{
+	free((void *)*field);
+	*field = value;
+}
+
 /*
- * Parse JSON media info (sub-type 1)
+ * Forget the media info
+ */
+void carlinkit_media_reset(struct carlinkit_ctx *ctx)
+{
+	set_media_string(&ctx->media.title, NULL);
+	set_media_string(&ctx->media.artist, NULL);
+	set_media_string(&ctx->media.album, NULL);
+	set_media_string(&ctx->media.app_name, NULL);
+	memset(&ctx->media, 0, sizeof(ctx->media));
+}
+
+/*
+ * Take a string from an update.  A key that is absent leaves the field as it
+ * is, and an empty value clears it.  Returns true if the key is present.
+ */
+static bool merge_media_string(const char **field, const char *json,
+			       const char *key)
+{
+	char *value = json_get_string(json, key);
+
+	if (!value)
+		return false;
+
+	if (!*value) {
+		free(value);
+		value = NULL;
+	}
+	set_media_string(field, value);
+
+	return true;
+}
+
+/*
+ * When the track changes, the title may come as MediaLyrics, together with
+ * the artist and without the album.  The album is then that of the previous
+ * track.
+ */
+static void merge_media_lyrics(struct carlinkit_media_info *info,
+			       const char *json, bool has_album)
+{
+	char *lyrics = json_get_string(json, "MediaLyrics");
+
+	if (!lyrics || !*lyrics ||
+	    (info->title && strcmp(info->title, lyrics) == 0)) {
+		free(lyrics);
+		return;
+	}
+
+	set_media_string(&info->title, lyrics);
+	if (!has_album)
+		set_media_string(&info->album, NULL);
+}
+
+static char *dup_media_string(const char *str)
+{
+	return str ? strdup(str) : NULL;
+}
+
+/*
+ * Parse JSON media info (sub-type 1).  It only holds what changed, so merge
+ * it into the stored state and deliver that.
  */
 static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
 			      size_t len)
 {
 	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
-	struct carlinkit_media_info *info = &msg.media;
+	struct carlinkit_media_info *info = &ctx->media;
 	const char *json;
+	bool has_title, has_artist, has_album;
+	long value;
 
 	/* JSON starts after the 4-byte sub-type, must be null-terminated */
 	if (len <= 4 || data[len - 1] != '\0') {
@@ -490,28 +558,44 @@ static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
 		return CARLINKIT_OK;
 	}
 	json = (const char *)(data + 4);
+	log_debug("media JSON: %s", json);
 
-	msg.type = CARLINKIT_MSG_MEDIA;
-	info->title = json_get_string(json, "MediaSongName");
-	info->artist = json_get_string(json, "MediaArtistName");
-	info->album = json_get_string(json, "MediaAlbumName");
-	info->duration_ms = json_get_int(json, "MediaSongDuration", 0);
-	info->position_ms = json_get_int(json, "MediaSongPlayTime", 0);
-	info->is_playing = json_get_int(json, "MediaPlayStatus", 0) != 0;
+	has_title = merge_media_string(&info->title, json, "MediaSongName");
+	has_artist = merge_media_string(&info->artist, json, "MediaArtistName");
+	has_album = merge_media_string(&info->album, json, "MediaAlbumName");
+	merge_media_string(&info->app_name, json, "MediaAPPName");
+	if (has_artist && !has_title)
+		merge_media_lyrics(info, json, has_album);
+
+	value = json_get_int(json, "MediaSongDuration", -1);
+	if (value >= 0)
+		info->duration_ms = (uint32_t)value;
+	value = json_get_int(json, "MediaSongPlayTime", -1);
+	if (value >= 0)
+		info->position_ms = (uint32_t)value;
+	value = json_get_int(json, "MediaPlayStatus", -1);
+	if (value >= 0)
+		info->is_playing = value == MEDIA_STATUS_PLAYING;
 
 	log_debug("media: %s - %s (%u/%u ms)",
 		  info->artist ? info->artist : "?",
 		  info->title ? info->title : "?", info->position_ms,
 		  info->duration_ms);
 
-	if (!get_callbacks(ctx, &cb))
-		return queue_msg(ctx, &msg);
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_media)
+			cb.on_media(ctx, info, cb.user_data);
+		return CARLINKIT_OK;
+	}
 
-	if (cb.on_media)
-		cb.on_media(ctx, info, cb.user_data);
-	carlinkit_msg_free(&msg);
+	msg.type = CARLINKIT_MSG_MEDIA;
+	msg.media = *info;
+	msg.media.title = dup_media_string(info->title);
+	msg.media.artist = dup_media_string(info->artist);
+	msg.media.album = dup_media_string(info->album);
+	msg.media.app_name = dup_media_string(info->app_name);
 
-	return CARLINKIT_OK;
+	return queue_msg(ctx, &msg);
 }
 
 /*
@@ -747,6 +831,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 
 	case CARLINKIT_WIRE_UNPLUGGED:
 		log_info("phone unplugged");
+		carlinkit_media_reset(ctx);
 		set_phone(ctx, false, CARLINKIT_PHONE_NONE);
 		break;
 

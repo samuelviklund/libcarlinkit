@@ -29,7 +29,7 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 9
+#define CARLINKIT_VERSION_MINOR 10
 #define CARLINKIT_VERSION_PATCH 0
 
 /*
@@ -204,11 +204,15 @@ struct carlinkit_dongle_info {
 
 /*
  * Media information (now playing)
+ *
+ * The dongle only sends what changed.  The library merges that, so this is
+ * always the complete current state.  Strings are NULL when not known.
  */
 struct carlinkit_media_info {
 	const char *title;
 	const char *artist;
 	const char *album;
+	const char *app_name; /* such as "Spotify" */
 	uint32_t duration_ms;
 	uint32_t position_ms;
 	bool is_playing;

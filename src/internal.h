@@ -208,6 +208,12 @@ struct carlinkit_ctx {
 	char *dongle_bt_name;
 	char *dongle_wifi_name;
 
+	/*
+	 * Media info, merged from the dongle's updates.  Owns its strings.
+	 * Only used by the reader thread, or while it is not running.
+	 */
+	struct carlinkit_media_info media;
+
 	/* Statistics */
 	struct carlinkit_stats_internal stats;
 };
@@ -237,6 +243,7 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 			    size_t len);
 int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 			    size_t len);
+void carlinkit_media_reset(struct carlinkit_ctx *ctx);
 
 /*
  * Internal helpers (non-static for testability)

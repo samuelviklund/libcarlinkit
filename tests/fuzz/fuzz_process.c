@@ -38,6 +38,7 @@ static void touch_media(const struct carlinkit_media_info *info)
 	touch_str(info->title);
 	touch_str(info->artist);
 	touch_str(info->album);
+	touch_str(info->app_name);
 }
 
 static void touch_dongle_info(const struct carlinkit_dongle_info *info)
