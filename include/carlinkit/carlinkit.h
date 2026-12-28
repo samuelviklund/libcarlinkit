@@ -188,7 +188,9 @@ struct carlinkit_audio_info {
 	uint32_t sample_rate;
 	uint8_t channels;
 	uint8_t bits_per_sample;
-	float volume; /* 0.0 - 1.0, from dongle audio header */
+	/* From the dongle's audio header.  It is 0 with normal audio, so it is
+	 * not the volume to play at. */
+	float volume;
 };
 
 /*

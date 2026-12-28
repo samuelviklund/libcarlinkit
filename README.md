@@ -8,7 +8,7 @@ A C library for communicating with Carlinkit USB dongles (CPC200-CCPA, CPC200-Au
 - H.264 video stream reception with proper NAL unit parsing
 - PCM audio stream reception with channel separation (Media, Navigation, Siri, Phone)
 - Audio stream commands (start/stop events for media, nav, Siri, phone, alerts)
-- Audio volume level from dongle
+- Volume field of the dongle's audio packets (not a playback volume)
 - Touch and multi-touch input (up to 10 points)
 - Hardware key events
 - Media information (now-playing)

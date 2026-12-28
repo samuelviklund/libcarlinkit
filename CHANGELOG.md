@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1
+
+### Improvements
+
+- Document that the `volume` of `struct carlinkit_audio_info` is not a playback volume
+
 ## 0.10.0
 
 ### Behavior Changes
