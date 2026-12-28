@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.2
+
+### Bug Fixes
+
+- Fix `carlinkit_connect` returning success when `carlinkit_disconnect` or `carlinkit_stop` cancelled it after the dongle was found; it now returns `CARLINKIT_ERR_INTERRUPTED`
+
+### Improvements
+
+- Add a test for cancelling a connection during the USB reset
+- Define the logging macros so that clang-format versions agree on their layout, which fixes the formatting check in CI
+
 ## 0.8.1
 
 ### Performance

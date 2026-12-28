@@ -21,6 +21,7 @@ static atomic_int state_count;
 static atomic_int disconnect_reason;
 static atomic_int callback_result;
 static int start_result;
+static int connect_result;
 
 static void on_state(struct carlinkit_ctx *ctx, enum carlinkit_state state,
 		     void *user)
@@ -104,6 +105,12 @@ static void queue_phone_plugged(uint32_t type)
 static void *start_thread(void *arg)
 {
 	start_result = carlinkit_start(arg, &callbacks);
+	return NULL;
+}
+
+static void *connect_thread(void *arg)
+{
+	connect_result = carlinkit_connect(arg);
 	return NULL;
 }
 
@@ -201,6 +208,39 @@ static void test_disconnect_cancels_retry(void)
 {
 	TEST(disconnect_cancels_retry_pause);
 	check_cancel(200, 700);
+}
+
+/* 250 ms after the first open, the device is settling after the reset */
+static void test_disconnect_cancels_connect(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int waited_ms;
+	int opens;
+
+	TEST(disconnect_cancels_connect);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	carlinkit_disconnect(ctx);
+	opens = fake_usb_open_count();
+
+	pthread_create(&thread, NULL, connect_thread, ctx);
+	for (waited_ms = 0; waited_ms < WAIT_MS; waited_ms += 10) {
+		if (fake_usb_open_count() != opens)
+			break;
+		usleep(10000);
+	}
+	usleep(250000);
+	ASSERT_EQ(carlinkit_disconnect(ctx), CARLINKIT_OK);
+	pthread_join(thread, NULL);
+
+	ASSERT_EQ(connect_result, CARLINKIT_ERR_INTERRUPTED);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_DISCONNECTED);
+	ASSERT_EQ(fake_usb_handle_misuse(), 0);
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+
+	free_ctx(ctx);
+	PASS();
 }
 
 /* Meaningful under AddressSanitizer */
@@ -496,6 +536,7 @@ void test_session(void)
 	test_start_unsupported_phone();
 	test_disconnect_cancels_wait();
 	test_disconnect_cancels_retry();
+	test_disconnect_cancels_connect();
 	test_free_during_start();
 	test_concurrent_stop();
 	test_state_callbacks();

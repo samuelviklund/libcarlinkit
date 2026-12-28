@@ -247,6 +247,13 @@ static int reset_and_reopen(struct carlinkit_usb *usb,
 			log_info("flushed %d bytes of stale data", flush_total);
 	}
 
+	/* Nothing above checks for cancellation once the device is found */
+	if (atomic_load(cancel) > 0) {
+		libusb_release_interface(handle, usb->interface);
+		libusb_close(handle);
+		return CARLINKIT_ERR_INTERRUPTED;
+	}
+
 	pthread_mutex_lock(&usb->write_lock);
 	usb->handle = handle;
 	usb->read_stalls = 0;
