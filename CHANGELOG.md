@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+### New Features
+
+- Add the `on_audio_volume` callback and `CARLINKIT_MSG_AUDIO_VOLUME`: the dongle's requests to lower and restore a channel, such as media around a navigation prompt. They were only logged before
+
+### Behavior Changes
+
+- `struct carlinkit_callbacks` and `struct carlinkit_msg` have a new member, so applications must be recompiled
+
 ## 0.10.1
 
 ### Behavior Changes

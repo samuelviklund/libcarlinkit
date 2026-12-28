@@ -8,7 +8,7 @@ A C library for communicating with Carlinkit USB dongles (CPC200-CCPA, CPC200-Au
 - H.264 video stream reception with proper NAL unit parsing
 - PCM audio stream reception with channel separation (Media, Navigation, Siri, Phone)
 - Audio stream commands (start/stop events for media, nav, Siri, phone, alerts)
-- Volume field of the dongle's audio packets (not a playback volume)
+- Volume changes requested by the dongle (lowering media during a navigation prompt)
 - Touch and multi-touch input (up to 10 points)
 - Hardware key events
 - Media information (now-playing)
@@ -256,10 +256,10 @@ void on_audio_command(struct carlinkit_ctx *ctx,
 {
 	switch (command) {
 	case CARLINKIT_AUDIO_NAVI_START:
-		/* Duck media volume for navigation prompt */
+		/* A navigation prompt starts */
 		break;
 	case CARLINKIT_AUDIO_NAVI_STOP:
-		/* Restore media volume */
+		/* The navigation prompt ended */
 		break;
 	case CARLINKIT_AUDIO_PHONECALL_START:
 		/* Mute media for phone call */
@@ -274,6 +274,26 @@ void on_audio_command(struct carlinkit_ctx *ctx,
 
 callbacks.on_audio_command = on_audio_command;
 ```
+
+### Audio Volume Changes
+
+The dongle asks for media to be lowered while a navigation prompt plays, and
+restored afterwards. Siri and phone calls stop the media instead.
+
+```c
+void on_audio_volume(struct carlinkit_ctx *ctx,
+		     enum carlinkit_audio_channel channel, float volume,
+		     uint32_t duration_ms, void *user)
+{
+	/* Bring the channel to volume (0.0 to 1.0) over duration_ms */
+}
+
+callbacks.on_audio_volume = on_audio_volume;
+```
+
+Seen from a dongle: media to 0.2 over 500 ms before the prompt, and back to 1.0
+over 500 ms after it. The `volume` of `struct carlinkit_audio_info` is not a
+playback volume: it is 0 with normal audio.
 
 ### Dongle Information
 

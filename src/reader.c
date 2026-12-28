@@ -4,6 +4,7 @@
  */
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -153,6 +154,48 @@ static void deliver_audio_command(struct carlinkit_ctx *ctx,
 }
 
 /*
+ * Deliver a volume change to the application.  The dongle gives the ramp time
+ * in seconds.
+ */
+static void deliver_audio_volume(struct carlinkit_ctx *ctx,
+				 enum carlinkit_audio_channel channel,
+				 float volume, float duration)
+{
+	struct carlinkit_callbacks cb;
+	struct carlinkit_msg msg = { 0 };
+	uint32_t duration_ms;
+
+	if (!isfinite(volume) || !isfinite(duration)) {
+		log_warn("audio volume is not a number");
+		return;
+	}
+
+	if (volume < 0.0f)
+		volume = 0.0f;
+	else if (volume > 1.0f)
+		volume = 1.0f;
+
+	if (duration < 0.0f)
+		duration = 0.0f;
+	else if (duration > CARLINKIT_MAX_VOLUME_RAMP_S)
+		duration = CARLINKIT_MAX_VOLUME_RAMP_S;
+	duration_ms = (uint32_t)(duration * 1000.0f);
+
+	if (get_callbacks(ctx, &cb)) {
+		if (cb.on_audio_volume)
+			cb.on_audio_volume(ctx, channel, volume, duration_ms,
+					   cb.user_data);
+		return;
+	}
+
+	msg.type = CARLINKIT_MSG_AUDIO_VOLUME;
+	msg.audio_volume.channel = channel;
+	msg.audio_volume.volume = volume;
+	msg.audio_volume.duration_ms = duration_ms;
+	queue_msg(ctx, &msg);
+}
+
+/*
  * Process audio data
  *
  * Audio packets have a 12-byte header (decode_type, volume, audio_type)
@@ -243,15 +286,19 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 		return CARLINKIT_OK;
 	}
 
-	/* 4-byte payload: volume duration (float, unused for now) */
+	/* 4-byte payload: change the volume to the one in the header */
 	if (pcm_len == 4) {
+		uint32_t duration_bits;
 		float duration;
 
-		memcpy(&duration, pcm_data, sizeof(duration));
+		memcpy(&duration_bits, pcm_data, sizeof(duration_bits));
+		duration_bits = le32toh(duration_bits);
+		memcpy(&duration, &duration_bits, sizeof(duration));
 		log_debug("audio volume: channel=%d volume=%.2f duration=%.2f "
 			  "decode_type=%u audio_type=%u",
 			  info.channel, info.volume, duration, decode_type,
 			  le32toh(ahdr->audio_type));
+		deliver_audio_volume(ctx, info.channel, info.volume, duration);
 		return CARLINKIT_OK;
 	}
 

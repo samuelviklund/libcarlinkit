@@ -5,6 +5,7 @@
 
 #include "test.h"
 #include "internal.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -113,6 +114,33 @@ static uint8_t *make_audio_cmd_payload(uint32_t decode_type,
 	ahdr.audio_type = htole32(audio_type);
 	memcpy(buf, &ahdr, sizeof(ahdr));
 	buf[sizeof(ahdr)] = cmd;
+	*out_len = total;
+	return buf;
+}
+
+/*
+ * Build a volume change: the volume in the header and a 4-byte ramp time
+ */
+static uint8_t *make_audio_volume_payload(uint32_t audio_type, float volume,
+					  float duration, size_t *out_len)
+{
+	struct carlinkit_audio_header ahdr;
+	size_t total = sizeof(ahdr) + sizeof(duration);
+	uint8_t *buf = malloc(total);
+	uint32_t bits;
+
+	if (!buf)
+		return NULL;
+	memset(&ahdr, 0, sizeof(ahdr));
+	ahdr.decode_type = htole32(2);
+	memcpy(&bits, &volume, sizeof(bits));
+	bits = htole32(bits);
+	memcpy(&ahdr.volume, &bits, sizeof(ahdr.volume));
+	ahdr.audio_type = htole32(audio_type);
+	memcpy(buf, &ahdr, sizeof(ahdr));
+	memcpy(&bits, &duration, sizeof(bits));
+	bits = htole32(bits);
+	memcpy(buf + sizeof(ahdr), &bits, sizeof(bits));
 	*out_len = total;
 	return buf;
 }
@@ -504,6 +532,78 @@ static void test_process_audio_volume(void)
 
 	carlinkit_msg_free(&msg);
 	free(payload);
+	free_test_ctx(ctx);
+	PASS();
+}
+
+/*
+ * Process a volume change in sync mode.  Returns whether it was delivered.
+ */
+static bool volume_change(struct carlinkit_ctx *ctx, float volume,
+			  float duration, struct carlinkit_msg *msg)
+{
+	uint8_t *payload;
+	size_t len;
+
+	payload = make_audio_volume_payload(CARLINKIT_AUDIO_WIRE_MEDIA, volume,
+					    duration, &len);
+	if (!payload)
+		return false;
+	carlinkit_process_audio(ctx, payload, len);
+	free(payload);
+
+	return carlinkit_queue_pop(&ctx->msg_queue, msg, 0) == CARLINKIT_OK;
+}
+
+/* As seen from a dongle around a navigation prompt */
+static void test_process_audio_volume_change(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_msg msg;
+
+	TEST(process_audio_volume_change);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_TRUE(volume_change(ctx, 0.2f, 0.5f, &msg));
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_AUDIO_VOLUME);
+	ASSERT_EQ(msg.audio_volume.channel, CARLINKIT_AUDIO_MEDIA);
+	ASSERT_TRUE(msg.audio_volume.volume == 0.2f);
+	ASSERT_EQ(msg.audio_volume.duration_ms, 500);
+
+	ASSERT_TRUE(volume_change(ctx, 1.0f, 0.5f, &msg));
+	ASSERT_TRUE(msg.audio_volume.volume == 1.0f);
+	ASSERT_EQ(msg.audio_volume.duration_ms, 500);
+
+	/* Not counted as audio data */
+	ASSERT_EQ(ctx->stats.audio_packets, 0);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_process_audio_volume_limits(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_msg msg;
+
+	TEST(process_audio_volume_limits);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	ASSERT_TRUE(volume_change(ctx, 1.5f, 60.0f, &msg));
+	ASSERT_TRUE(msg.audio_volume.volume == 1.0f);
+	ASSERT_EQ(msg.audio_volume.duration_ms, 10000);
+
+	ASSERT_TRUE(volume_change(ctx, -1.0f, -1.0f, &msg));
+	ASSERT_TRUE(msg.audio_volume.volume == 0.0f);
+	ASSERT_EQ(msg.audio_volume.duration_ms, 0);
+
+	ASSERT_TRUE(!volume_change(ctx, NAN, 0.5f, &msg));
+	ASSERT_TRUE(!volume_change(ctx, 0.2f, NAN, &msg));
+	ASSERT_TRUE(!volume_change(ctx, INFINITY, 0.5f, &msg));
+	ASSERT_TRUE(!volume_change(ctx, 0.2f, INFINITY, &msg));
+
 	free_test_ctx(ctx);
 	PASS();
 }
@@ -970,6 +1070,7 @@ static struct {
 	enum carlinkit_phone_type phone;
 	char text[32];
 	uint32_t duration_ms;
+	float volume;
 	void *user;
 } seen;
 
@@ -1009,6 +1110,16 @@ static void on_audio_command(struct carlinkit_ctx *ctx,
 	seen.audio_channel = channel;
 }
 
+static void on_audio_volume(struct carlinkit_ctx *ctx,
+			    enum carlinkit_audio_channel channel, float volume,
+			    uint32_t duration_ms, void *user)
+{
+	see(user);
+	seen.audio_channel = channel;
+	seen.volume = volume;
+	seen.duration_ms = duration_ms;
+}
+
 static void on_media(struct carlinkit_ctx *ctx,
 		     const struct carlinkit_media_info *info, void *user)
 {
@@ -1046,6 +1157,7 @@ static const struct carlinkit_callbacks all_callbacks = {
 	.on_video = on_video,
 	.on_audio = on_audio,
 	.on_audio_command = on_audio_command,
+	.on_audio_volume = on_audio_volume,
 	.on_media = on_media,
 	.on_album_cover = on_album_cover,
 	.on_phone = on_phone,
@@ -1114,6 +1226,16 @@ static void test_callback_streams(void)
 	ASSERT_EQ(seen.count, 1);
 	ASSERT_EQ(seen.audio_cmd, CARLINKIT_AUDIO_NAVI_START);
 	ASSERT_EQ(seen.audio_channel, CARLINKIT_AUDIO_NAVIGATION);
+
+	payload = make_audio_volume_payload(CARLINKIT_AUDIO_WIRE_MEDIA, 0.2f,
+					    0.5f, &len);
+	ASSERT_EQ(dispatch(ctx, CARLINKIT_WIRE_AUDIO, payload, len),
+		  CARLINKIT_OK);
+	free(payload);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.audio_channel, CARLINKIT_AUDIO_MEDIA);
+	ASSERT_TRUE(seen.volume == 0.2f);
+	ASSERT_EQ(seen.duration_ms, 500);
 
 	ASSERT_EQ(ctx->msg_queue.count, 0);
 	free_test_ctx(ctx);
@@ -1231,6 +1353,8 @@ void test_process(void)
 	test_process_audio_too_short();
 	test_process_audio_stats();
 	test_process_audio_volume();
+	test_process_audio_volume_change();
+	test_process_audio_volume_limits();
 
 	/* Message dispatch */
 	test_dispatch_phone_plugged();

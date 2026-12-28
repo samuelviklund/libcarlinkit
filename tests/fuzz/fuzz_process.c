@@ -63,6 +63,13 @@ static void on_audio(struct carlinkit_ctx *ctx,
 	touch(pcm_data, pcm_len);
 }
 
+static void on_audio_volume(struct carlinkit_ctx *ctx,
+			    enum carlinkit_audio_channel channel, float volume,
+			    uint32_t duration_ms, void *user)
+{
+	sink = sink + duration_ms;
+}
+
 static void on_media(struct carlinkit_ctx *ctx,
 		     const struct carlinkit_media_info *info, void *user)
 {
@@ -84,6 +91,7 @@ static void on_album_cover(struct carlinkit_ctx *ctx, const uint8_t *data,
 static const struct carlinkit_callbacks callbacks = {
 	.on_video = on_video,
 	.on_audio = on_audio,
+	.on_audio_volume = on_audio_volume,
 	.on_media = on_media,
 	.on_dongle_info = on_dongle_info,
 	.on_album_cover = on_album_cover,

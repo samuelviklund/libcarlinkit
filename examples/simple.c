@@ -79,6 +79,24 @@ static void on_audio(struct carlinkit_ctx *ctx,
 }
 
 /*
+ * Audio volume callback - called when the dongle wants a channel lowered or
+ * restored, such as media around a navigation prompt
+ */
+static void on_audio_volume(struct carlinkit_ctx *ctx,
+			    enum carlinkit_audio_channel channel, float volume,
+			    uint32_t duration_ms, void *user)
+{
+	const char *channel_names[] = { "Media", "Navigation", "Siri",
+					"Phone" };
+
+	(void)ctx;
+	(void)user;
+
+	printf("Volume: %s to %.0f%% over %u ms\n", channel_names[channel],
+	       volume * 100, duration_ms);
+}
+
+/*
  * Media info callback - called when now-playing info changes
  */
 static void on_media(struct carlinkit_ctx *ctx,
@@ -272,6 +290,7 @@ int main(int argc, char *argv[])
 	/* Set up callbacks */
 	callbacks.on_video = on_video;
 	callbacks.on_audio = on_audio;
+	callbacks.on_audio_volume = on_audio_volume;
 	callbacks.on_media = on_media;
 	callbacks.on_state = on_state;
 	callbacks.on_phone = on_phone;

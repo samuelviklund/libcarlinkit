@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 10
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_MINOR 11
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -333,6 +333,16 @@ typedef void (*carlinkit_audio_command_cb)(struct carlinkit_ctx *ctx,
 					   enum carlinkit_audio_channel channel,
 					   void *user);
 
+/*
+ * The dongle asks to change the volume of a channel, such as lowering media
+ * while a navigation prompt plays and restoring it afterwards.  volume is
+ * 0.0 to 1.0 of the channel's normal level, to be reached over duration_ms.
+ */
+typedef void (*carlinkit_audio_volume_cb)(struct carlinkit_ctx *ctx,
+					  enum carlinkit_audio_channel channel,
+					  float volume, uint32_t duration_ms,
+					  void *user);
+
 typedef void (*carlinkit_album_cover_cb)(struct carlinkit_ctx *ctx,
 					 const uint8_t *data, size_t size,
 					 void *user);
@@ -357,6 +367,7 @@ struct carlinkit_callbacks {
 	carlinkit_audio_command_cb on_audio_command;
 	carlinkit_dongle_info_cb on_dongle_info;
 	carlinkit_album_cover_cb on_album_cover;
+	carlinkit_audio_volume_cb on_audio_volume;
 	void *user_data;
 };
 
@@ -374,6 +385,7 @@ enum carlinkit_msg_type {
 	CARLINKIT_MSG_AUDIO_COMMAND = 8,
 	CARLINKIT_MSG_DONGLE_INFO = 9,
 	CARLINKIT_MSG_ALBUM_COVER = 10,
+	CARLINKIT_MSG_AUDIO_VOLUME = 11,
 };
 
 /*
@@ -405,6 +417,11 @@ struct carlinkit_msg {
 			uint8_t *data;
 			size_t size;
 		} album_cover;
+		struct {
+			enum carlinkit_audio_channel channel;
+			float volume;
+			uint32_t duration_ms;
+		} audio_volume;
 	};
 };
 

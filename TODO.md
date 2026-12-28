@@ -73,9 +73,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       waits (20 minutes) and unplugging and replugging within a session.
 - [x] The dongle took 10.7 s to return after the reset in one run, against a
       default `connect_ms` of 10000. The default is now 30000.
-- [ ] Report the dongle's volume messages (ducking) to the application. They
-      are only logged, so a navigation prompt plays over music at full
-      volume.
+- [x] Report the dongle's volume messages (ducking) to the application
+      through `on_audio_volume`. Seen on hardware: media to 0.2 over 0.5 s
+      before a navigation prompt, back to 1.0 after it.
 - [ ] Test repeated reconnects, prolonged streaming and suspend/resume on
       physical dongles. Record dongle models, firmware, phone platforms and
       results, and publish them.

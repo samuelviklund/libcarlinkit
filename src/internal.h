@@ -45,6 +45,11 @@
 #define CARLINKIT_FPS_WINDOW_MS 1000
 
 /*
+ * Longest volume ramp accepted from the dongle, in seconds
+ */
+#define CARLINKIT_MAX_VOLUME_RAMP_S 10.0f
+
+/*
  * Maximum payload size (16 MiB) - reject messages claiming more than this
  */
 #define CARLINKIT_MAX_PAYLOAD_SIZE (16 * 1024 * 1024)

@@ -29,6 +29,13 @@ struct video_packet {
 	uint8_t data[];
 };
 
+/* The volume of a channel on its way to the one the dongle asked for */
+struct volume_ramp {
+	float gain;
+	float target;
+	float step; /* for each sample frame */
+};
+
 struct player {
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_callbacks callbacks;
@@ -49,6 +56,7 @@ struct player {
 	/* Only used on the USB reader thread, apart from setup and cleanup */
 	SDL_AudioStream *streams[AUDIO_CHANNEL_COUNT];
 	SDL_AudioSpec specs[AUDIO_CHANNEL_COUNT];
+	struct volume_ramp ramps[AUDIO_CHANNEL_COUNT];
 };
 
 static void push_event(Uint32 type)
@@ -91,6 +99,46 @@ static void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
 }
 
 /*
+ * Play audio at the volume of its channel, moving it towards the target with
+ * each sample frame so that the change is not heard as a jump
+ */
+static void put_audio_scaled(SDL_AudioStream *stream, struct volume_ramp *ramp,
+			     int channels, const uint8_t *pcm_data,
+			     size_t pcm_len)
+{
+	int16_t buf[1024];
+	size_t samples = pcm_len / sizeof(buf[0]);
+
+	while (samples > 0) {
+		size_t count = SDL_min(samples, SDL_arraysize(buf));
+		size_t i;
+
+		memcpy(buf, pcm_data, count * sizeof(buf[0]));
+		for (i = 0; i < count; i++) {
+			int16_t sample = (int16_t)SDL_Swap16LE(buf[i]);
+
+			if (i % channels == 0) {
+				if (ramp->gain < ramp->target)
+					ramp->gain =
+						SDL_min(ramp->gain + ramp->step,
+							ramp->target);
+				else
+					ramp->gain =
+						SDL_max(ramp->gain - ramp->step,
+							ramp->target);
+			}
+			sample = (int16_t)(sample * ramp->gain);
+			buf[i] = (int16_t)SDL_Swap16LE(sample);
+		}
+		SDL_PutAudioStreamData(stream, buf,
+				       (int)(count * sizeof(buf[0])));
+
+		pcm_data += count * sizeof(buf[0]);
+		samples -= count;
+	}
+}
+
+/*
  * Audio callback - each channel has its own stream, and SDL converts and
  * mixes them
  */
@@ -99,11 +147,13 @@ static void on_audio(struct carlinkit_ctx *ctx,
 		     const uint8_t *pcm_data, size_t pcm_len, void *user)
 {
 	struct player *player = user;
+	struct volume_ramp *ramp;
 	SDL_AudioSpec *spec;
 
 	(void)ctx;
 
-	if (info->channel >= AUDIO_CHANNEL_COUNT || info->bits_per_sample != 16)
+	if (info->channel >= AUDIO_CHANNEL_COUNT ||
+	    info->bits_per_sample != 16 || info->channels == 0)
 		return;
 
 	/* The format of a channel changes, such as when Siri starts */
@@ -116,8 +166,41 @@ static void on_audio(struct carlinkit_ctx *ctx,
 					 NULL);
 	}
 
-	SDL_PutAudioStreamData(player->streams[info->channel], pcm_data,
-			       (int)pcm_len);
+	ramp = &player->ramps[info->channel];
+	if (ramp->gain == 1.0f && ramp->target == 1.0f)
+		SDL_PutAudioStreamData(player->streams[info->channel], pcm_data,
+				       (int)pcm_len);
+	else
+		put_audio_scaled(player->streams[info->channel], ramp,
+				 info->channels, pcm_data, pcm_len);
+}
+
+/*
+ * Audio volume callback - the dongle lowers media around a navigation prompt.
+ * on_audio moves the volume there over duration_ms of that channel's audio.
+ */
+static void on_audio_volume(struct carlinkit_ctx *ctx,
+			    enum carlinkit_audio_channel channel, float volume,
+			    uint32_t duration_ms, void *user)
+{
+	struct player *player = user;
+	struct volume_ramp *ramp;
+	float frames;
+
+	(void)ctx;
+
+	if (channel >= AUDIO_CHANNEL_COUNT)
+		return;
+
+	ramp = &player->ramps[channel];
+	frames = duration_ms * (player->specs[channel].freq / 1000.0f);
+	ramp->target = volume;
+	if (frames < 1.0f)
+		ramp->gain = volume;
+	else if (volume > ramp->gain)
+		ramp->step = (volume - ramp->gain) / frames;
+	else
+		ramp->step = (ramp->gain - volume) / frames;
 }
 
 static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
@@ -346,6 +429,8 @@ static bool open_audio(struct player *player)
 		player->specs[i].format = SDL_AUDIO_S16LE;
 		player->specs[i].channels = 2;
 		player->specs[i].freq = 44100;
+		player->ramps[i].gain = 1.0f;
+		player->ramps[i].target = 1.0f;
 		player->streams[i] =
 			SDL_CreateAudioStream(&player->specs[i], NULL);
 		if (!player->streams[i] ||
@@ -448,6 +533,7 @@ int main(int argc, char *argv[])
 
 	player.callbacks.on_video = on_video;
 	player.callbacks.on_audio = on_audio;
+	player.callbacks.on_audio_volume = on_audio_volume;
 	player.callbacks.on_phone = on_phone;
 	player.callbacks.on_disconnect = on_disconnect;
 	player.callbacks.user_data = &player;
