@@ -24,11 +24,11 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 ### Startup without a phone
 
-- [ ] With the defaults, `carlinkit_start` waits 6 × 8 s for a phone and
+- [x] With the defaults, `carlinkit_start` waits 6 × 8 s for a phone and
       resets the dongle 5 times in between, so it blocks for about a minute
-      when no phone is near, which is the normal case for a head unit. Decide
-      what the application should do (`phone_ready_ms = 0`, a configurable
-      retry count, or retrying only on request) and document it.
+      when no phone is near, which is the normal case for a head unit. The
+      number of resets is now `phone_retries` in `struct carlinkit_config`
+      (0.9.0).
 
 ### Sync queue `[M3]`
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+### New Features
+
+- Add `phone_retries` to `struct carlinkit_config`: how many times `carlinkit_start` resets the dongle while it waits for a phone (default: 5, as before; 0 for none)
+
+### Improvements
+
+- Document how long `carlinkit_start` can block
+- Add tests for starting with and without retries
+
 ## 0.8.3
 
 ### Improvements

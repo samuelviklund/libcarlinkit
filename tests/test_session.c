@@ -44,8 +44,12 @@ static const struct carlinkit_callbacks callbacks = {
 	.on_disconnect = on_disconnect,
 };
 
-/* Create a connected context; phone_ready_ms is how long start waits */
-static struct carlinkit_ctx *connect_ctx(int phone_ready_ms)
+/*
+ * Create a connected context.  Start waits phone_ready_ms for a phone, and
+ * again after each of the retries.
+ */
+static struct carlinkit_ctx *connect_ctx_retries(int phone_ready_ms,
+						 int retries)
 {
 	struct carlinkit_config config;
 	struct carlinkit_ctx *ctx;
@@ -56,6 +60,7 @@ static struct carlinkit_ctx *connect_ctx(int phone_ready_ms)
 
 	carlinkit_config_init(&config);
 	config.timeouts.phone_ready_ms = phone_ready_ms;
+	config.phone_retries = retries;
 
 	if (carlinkit_init() != CARLINKIT_OK)
 		return NULL;
@@ -67,6 +72,12 @@ static struct carlinkit_ctx *connect_ctx(int phone_ready_ms)
 	}
 
 	return ctx;
+}
+
+static struct carlinkit_ctx *connect_ctx(int phone_ready_ms)
+{
+	return connect_ctx_retries(phone_ready_ms,
+				   CARLINKIT_DEFAULT_PHONE_RETRIES);
 }
 
 static void free_ctx(struct carlinkit_ctx *ctx)
@@ -165,6 +176,37 @@ static void test_start_unsupported_phone(void)
 
 	free_ctx(ctx);
 	PASS();
+}
+
+/* Each reset opens the device twice: to reset it, and again afterwards */
+static void check_retries(int retries)
+{
+	struct carlinkit_ctx *ctx;
+	int opens;
+
+	ctx = connect_ctx_retries(200, retries);
+	ASSERT_NOT_NULL(ctx);
+	opens = fake_usb_open_count();
+
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_open_count(), opens + 2 * retries);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_NONE);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+static void test_start_no_retries(void)
+{
+	TEST(start_without_retries);
+	check_retries(0);
+}
+
+static void test_start_one_retry(void)
+{
+	TEST(start_with_one_retry);
+	check_retries(1);
 }
 
 /*
@@ -534,6 +576,8 @@ void test_session(void)
 {
 	test_start_phone_connects();
 	test_start_unsupported_phone();
+	test_start_no_retries();
+	test_start_one_retry();
 	test_disconnect_cancels_wait();
 	test_disconnect_cancels_retry();
 	test_disconnect_cancels_connect();

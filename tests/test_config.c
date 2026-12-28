@@ -22,6 +22,7 @@ static void test_config_defaults(void)
 	ASSERT_EQ(config.night_mode, false);
 	ASSERT_EQ(config.left_hand_drive, true);
 	ASSERT_EQ(config.wireless, false);
+	ASSERT_EQ(config.phone_retries, 5);
 	ASSERT_NULL(config.box_name);
 	PASS();
 }
@@ -152,6 +153,19 @@ static void test_config_name_length(void)
 	PASS();
 }
 
+static void test_config_phone_retries(void)
+{
+	struct carlinkit_config config;
+
+	TEST(config_phone_retries);
+	carlinkit_config_init(&config);
+	config.phone_retries = 0;
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_OK);
+	config.phone_retries = -1;
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
+	PASS();
+}
+
 void test_config(void)
 {
 	test_config_defaults();
@@ -165,4 +179,5 @@ void test_config(void)
 	test_config_fps_too_large();
 	test_config_boundary_values();
 	test_config_name_length();
+	test_config_phone_retries();
 }

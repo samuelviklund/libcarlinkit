@@ -159,6 +159,12 @@ Functions that send to the dongle, such as `carlinkit_send_touch`, block until
 the data is written, for up to `usb_write_ms`, and wait for each other. Consider
 calling them from a thread other than the UI thread.
 
+`carlinkit_start` waits `phone_ready_ms` for a phone. If none connects it resets
+the dongle and waits again, up to `phone_retries` times, so with the defaults it
+can block for about a minute when no phone is near. Set `phone_retries` to 0 to
+wait only once; a phone that connects later is still reported through
+`on_phone`.
+
 ### Configuration
 
 ```c
@@ -182,6 +188,9 @@ config.timeouts.usb_write_ms = 1000;  /* default: 1000 */
 config.timeouts.connect_ms = 10000;   /* default: 10000 */
 config.timeouts.heartbeat_ms = 2000;  /* default: 2000, 0 to disable */
 config.timeouts.phone_ready_ms = 8000; /* default: 8000, 0 to disable */
+
+/* Dongle resets while carlinkit_start() waits for a phone */
+config.phone_retries = 5;       /* default: 5, 0 for none */
 
 /* Validate configuration */
 int ret = carlinkit_config_validate(&config);

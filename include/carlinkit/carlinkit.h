@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 8
-#define CARLINKIT_VERSION_PATCH 3
+#define CARLINKIT_VERSION_MINOR 9
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -265,6 +265,9 @@ struct carlinkit_config {
 	bool night_mode;
 	bool left_hand_drive;
 	bool wireless; /* Enable wireless CarPlay/AA (default: false) */
+	/* Dongle resets while carlinkit_start() waits for a phone (default: 5,
+	 * 0=none) */
+	int phone_retries;
 };
 
 /*
@@ -485,6 +488,12 @@ carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
  *
  * Callbacks are only invoked from carlinkit_start() until carlinkit_stop() or
  * carlinkit_disconnect() returns.  on_state reports changes in that period.
+ *
+ * carlinkit_start() waits up to timeouts.phone_ready_ms for a phone.  If none
+ * connects it resets the dongle and waits again, up to phone_retries times, so
+ * with the defaults it can block for about a minute.  It returns CARLINKIT_OK
+ * when a phone connects, and also when none did but the dongle is streaming:
+ * a phone that connects later is still reported through on_phone.
  *
  * Callbacks for data from the dongle run on the thread that reads from USB.
  * Nothing more is read until they return, so slow work such as video decoding

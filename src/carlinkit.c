@@ -205,6 +205,7 @@ void carlinkit_config_init(struct carlinkit_config *config)
 	config->screen_dpi = 200;
 	config->night_mode = false;
 	config->left_hand_drive = true;
+	config->phone_retries = CARLINKIT_DEFAULT_PHONE_RETRIES;
 }
 
 /*
@@ -241,6 +242,12 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 
 	if (config->timeouts.usb_write_ms <= 0)
 		log_warn("usb_write_ms should be positive");
+
+	if (config->phone_retries < 0) {
+		log_error("phone_retries must not be negative (got %d)",
+			  config->phone_retries);
+		return CARLINKIT_ERR_CONFIG;
+	}
 
 	if (config->box_name) {
 		if (strlen(config->box_name) > CARLINKIT_MAX_NAME_LEN) {
@@ -1012,6 +1019,7 @@ static int restart_streaming(struct carlinkit_ctx *ctx)
 static int start_with_retries(struct carlinkit_ctx *ctx)
 {
 	int phone_ready_ms = ctx->config.timeouts.phone_ready_ms;
+	int retries = ctx->config.phone_retries;
 	int attempt;
 	int ret;
 
@@ -1029,15 +1037,14 @@ static int start_with_retries(struct carlinkit_ctx *ctx)
 	if (phone_ready_ms <= 0)
 		return CARLINKIT_OK;
 
-	for (attempt = 0; attempt < CARLINKIT_MAX_PHONE_RETRIES; attempt++) {
+	for (attempt = 0; attempt < retries; attempt++) {
 		if (wait_for_phone(ctx, phone_ready_ms))
 			return CARLINKIT_OK;
 		if (atomic_load(&ctx->cancel) > 0)
 			return CARLINKIT_ERR_INTERRUPTED;
 
 		log_warn("phone not connected after %d ms, retrying (%d/%d)",
-			 phone_ready_ms, attempt + 1,
-			 CARLINKIT_MAX_PHONE_RETRIES);
+			 phone_ready_ms, attempt + 1, retries);
 
 		if (restart_streaming(ctx) == CARLINKIT_ERR_INTERRUPTED)
 			return CARLINKIT_ERR_INTERRUPTED;
@@ -1055,13 +1062,12 @@ static int start_with_retries(struct carlinkit_ctx *ctx)
 	 * still connect later, so this is not an error.
 	 */
 	if (carlinkit_get_state(ctx) < CARLINKIT_STATE_STREAMING) {
-		log_error("failed to reconnect after %d attempts",
-			  CARLINKIT_MAX_PHONE_RETRIES + 1);
+		log_error("failed to reconnect after %d attempts", retries + 1);
 		return CARLINKIT_ERR_NOT_CONNECTED;
 	}
 
 	log_warn("phone did not connect after %d attempts; still streaming",
-		 CARLINKIT_MAX_PHONE_RETRIES + 1);
+		 retries + 1);
 	return CARLINKIT_OK;
 }
 
