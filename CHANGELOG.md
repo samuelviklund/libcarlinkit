@@ -6,8 +6,13 @@
 
 - Raise the default `connect_ms` from 10000 to 30000: a dongle was seen to take 10.7 seconds to return after the USB reset
 
+### New Features
+
+- Add the `carlinkit_player` example, which shows the video, plays the audio and sends mouse input as touch. It is only built when SDL3 and FFmpeg are installed
+
 ### Improvements
 
+- Log the raw channel and format of audio commands at debug level
 - Document that the `volume` of `struct carlinkit_audio_info` is not a playback volume
 - Log the volume and channel of the dongle's volume messages at debug level
 

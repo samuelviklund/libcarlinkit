@@ -51,6 +51,16 @@ sudo make install
 cmake -DCARLINKIT_DEBUG=ON ..
 ```
 
+### Examples
+
+Built into `build/examples`:
+
+- `carlinkit_simple` - connect and print what the dongle reports
+- `carlinkit_player` - show the video, play the audio and send mouse input as touch. Only built when SDL3 and FFmpeg (libavcodec) are installed
+- `carlinkit_dump` - write the video and audio to files
+- `carlinkit_dongle_info` - print the dongle's information
+- `carlinkit_reconnect_test` - repeat connect and disconnect
+
 ### Fuzzing
 
 ```bash

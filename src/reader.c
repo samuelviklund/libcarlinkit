@@ -140,8 +140,6 @@ static void deliver_audio_command(struct carlinkit_ctx *ctx,
 	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
 
-	log_debug("audio command: %d channel=%d", cmd, channel);
-
 	if (get_callbacks(ctx, &cb)) {
 		if (cb.on_audio_command)
 			cb.on_audio_command(ctx, cmd, channel, cb.user_data);
@@ -236,6 +234,10 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 			log_debug("unknown audio command: %d", pcm_data[0]);
 			return CARLINKIT_OK;
 		}
+		log_debug("audio command: %d channel=%d decode_type=%u "
+			  "audio_type=%u",
+			  cmd, info.channel, decode_type,
+			  le32toh(ahdr->audio_type));
 		deliver_audio_command(ctx, (enum carlinkit_audio_command)cmd,
 				      info.channel);
 		return CARLINKIT_OK;

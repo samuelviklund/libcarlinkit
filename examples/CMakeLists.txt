@@ -16,6 +16,20 @@ target_link_libraries(carlinkit_dongle_info PRIVATE carlinkit)
 add_executable(carlinkit_reconnect_test reconnect_test.c)
 target_link_libraries(carlinkit_reconnect_test PRIVATE carlinkit)
 
+# Player - show the video, play the audio and send touch input
+find_package(SDL3 QUIET CONFIG)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
+endif()
+if(SDL3_FOUND AND AVCODEC_FOUND)
+    add_executable(carlinkit_player player.c)
+    target_link_libraries(carlinkit_player PRIVATE carlinkit SDL3::SDL3
+        PkgConfig::AVCODEC)
+else()
+    message(STATUS "carlinkit_player not built: needs SDL3 and FFmpeg (libavcodec)")
+endif()
+
 # Install examples
 install(TARGETS carlinkit_simple carlinkit_dump
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

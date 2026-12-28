@@ -1,0 +1,485 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * libcarlinkit player example
+ *
+ * Shows the video in a window, plays the audio and sends mouse input as
+ * touch events.  Needs SDL3 and FFmpeg (libavcodec).
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <SDL3/SDL.h>
+#include <libavcodec/avcodec.h>
+
+#include <carlinkit/carlinkit.h>
+
+#define AUDIO_CHANNEL_COUNT 4
+
+/* A mouse reports far more often than a touchscreen, and the phone lags
+ * behind when it gets every position */
+#define TOUCH_MOVE_INTERVAL_NS (SDL_NS_PER_SECOND / 60)
+
+/* H.264 data on its way from the USB reader thread to the main thread */
+struct video_packet {
+	struct video_packet *next;
+	size_t len;
+	uint8_t data[];
+};
+
+struct player {
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_callbacks callbacks;
+
+	SDL_Renderer *renderer;
+	SDL_Texture *texture;
+	Uint32 video_event;
+	Uint64 last_touch_move_ns;
+
+	SDL_Mutex *queue_lock;
+	struct video_packet *queue_head;
+	struct video_packet *queue_tail;
+
+	AVCodecContext *decoder;
+	AVPacket *packet;
+	AVFrame *frame;
+
+	/* Only used on the USB reader thread, apart from setup and cleanup */
+	SDL_AudioStream *streams[AUDIO_CHANNEL_COUNT];
+	SDL_AudioSpec specs[AUDIO_CHANNEL_COUNT];
+};
+
+static void push_event(Uint32 type)
+{
+	SDL_Event event = { 0 };
+
+	event.type = type;
+	SDL_PushEvent(&event);
+}
+
+/*
+ * Video callback - decoding here would hold up the audio, so only queue the
+ * data for the main thread
+ */
+static void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
+		     size_t nal_len, uint8_t nal_type, void *user)
+{
+	struct player *player = user;
+	struct video_packet *pkt;
+
+	(void)ctx;
+	(void)nal_type;
+
+	/* The decoder reads a few bytes past the end, which must be zero */
+	pkt = calloc(1, sizeof(*pkt) + nal_len + AV_INPUT_BUFFER_PADDING_SIZE);
+	if (!pkt)
+		return;
+	pkt->len = nal_len;
+	memcpy(pkt->data, nal_data, nal_len);
+
+	SDL_LockMutex(player->queue_lock);
+	if (player->queue_tail)
+		player->queue_tail->next = pkt;
+	else
+		player->queue_head = pkt;
+	player->queue_tail = pkt;
+	SDL_UnlockMutex(player->queue_lock);
+
+	push_event(player->video_event);
+}
+
+/*
+ * Audio callback - each channel has its own stream, and SDL converts and
+ * mixes them
+ */
+static void on_audio(struct carlinkit_ctx *ctx,
+		     const struct carlinkit_audio_info *info,
+		     const uint8_t *pcm_data, size_t pcm_len, void *user)
+{
+	struct player *player = user;
+	SDL_AudioSpec *spec;
+
+	(void)ctx;
+
+	if (info->channel >= AUDIO_CHANNEL_COUNT || info->bits_per_sample != 16)
+		return;
+
+	/* The format of a channel changes, such as when Siri starts */
+	spec = &player->specs[info->channel];
+	if (spec->freq != (int)info->sample_rate ||
+	    spec->channels != info->channels) {
+		spec->freq = info->sample_rate;
+		spec->channels = info->channels;
+		SDL_SetAudioStreamFormat(player->streams[info->channel], spec,
+					 NULL);
+	}
+
+	SDL_PutAudioStreamData(player->streams[info->channel], pcm_data,
+			       (int)pcm_len);
+}
+
+static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
+		     void *user)
+{
+	const char *type_names[] = { "None", "CarPlay", "Android Auto" };
+
+	(void)ctx;
+	(void)user;
+
+	printf("Phone: %s\n", type_names[type]);
+}
+
+static void on_disconnect(struct carlinkit_ctx *ctx,
+			  enum carlinkit_disconnect_reason reason, void *user)
+{
+	const char *reason_names[] = { "User", "USB Error", "Timeout",
+				       "Protocol", "Unplugged" };
+
+	(void)ctx;
+	(void)user;
+
+	printf("Disconnected: %s\n", reason_names[reason]);
+	push_event(SDL_EVENT_QUIT);
+}
+
+/*
+ * Connecting and starting can take a minute, so they run on their own thread
+ * and the window stays responsive.  carlinkit_disconnect() cancels them.
+ */
+static int connect_thread(void *data)
+{
+	struct player *player = data;
+	int ret;
+
+	printf("Connecting to dongle...\n");
+	ret = carlinkit_connect(player->ctx);
+	if (ret == CARLINKIT_OK) {
+		printf("Connected, waiting for a phone...\n");
+		ret = carlinkit_start(player->ctx, &player->callbacks);
+	}
+
+	if (ret == CARLINKIT_OK) {
+		printf("Streaming. Close the window to stop.\n");
+	} else if (ret != CARLINKIT_ERR_INTERRUPTED) {
+		fprintf(stderr, "Failed: %s\n", carlinkit_strerror(ret));
+		push_event(SDL_EVENT_QUIT);
+	}
+
+	return 0;
+}
+
+static struct video_packet *take_queue(struct player *player)
+{
+	struct video_packet *head;
+
+	SDL_LockMutex(player->queue_lock);
+	head = player->queue_head;
+	player->queue_head = NULL;
+	player->queue_tail = NULL;
+	SDL_UnlockMutex(player->queue_lock);
+
+	return head;
+}
+
+static void free_queue(struct video_packet *pkt)
+{
+	while (pkt) {
+		struct video_packet *next = pkt->next;
+
+		free(pkt);
+		pkt = next;
+	}
+}
+
+static void upload_frame(struct player *player)
+{
+	AVFrame *frame = player->frame;
+	float w, h;
+
+	if (frame->format != AV_PIX_FMT_YUV420P &&
+	    frame->format != AV_PIX_FMT_YUVJ420P)
+		return;
+
+	/* The size is not known until the first frame, and may change */
+	if (player->texture &&
+	    (!SDL_GetTextureSize(player->texture, &w, &h) ||
+	     (int)w != frame->width || (int)h != frame->height)) {
+		SDL_DestroyTexture(player->texture);
+		player->texture = NULL;
+	}
+	if (!player->texture) {
+		player->texture = SDL_CreateTexture(
+			player->renderer, SDL_PIXELFORMAT_IYUV,
+			SDL_TEXTUREACCESS_STREAMING, frame->width,
+			frame->height);
+		if (!player->texture)
+			return;
+	}
+
+	SDL_UpdateYUVTexture(player->texture, NULL, frame->data[0],
+			     frame->linesize[0], frame->data[1],
+			     frame->linesize[1], frame->data[2],
+			     frame->linesize[2]);
+}
+
+/*
+ * Decode everything that is queued.  The dongle sends whole frames, so they
+ * go to the decoder as they are.  Returns whether there was anything.
+ */
+static bool decode_queue(struct player *player)
+{
+	struct video_packet *head = take_queue(player);
+	struct video_packet *pkt;
+
+	for (pkt = head; pkt; pkt = pkt->next) {
+		player->packet->data = pkt->data;
+		player->packet->size = (int)pkt->len;
+		if (avcodec_send_packet(player->decoder, player->packet) < 0)
+			continue;
+		while (avcodec_receive_frame(player->decoder, player->frame) ==
+		       0)
+			upload_frame(player);
+	}
+
+	free_queue(head);
+
+	return head != NULL;
+}
+
+static void render(struct player *player)
+{
+	SDL_RenderClear(player->renderer);
+	if (player->texture)
+		SDL_RenderTexture(player->renderer, player->texture, NULL,
+				  NULL);
+	SDL_RenderPresent(player->renderer);
+}
+
+/* The window has the size of the display, so the coordinates are the same */
+static void send_touch(struct player *player, float x, float y,
+		       enum carlinkit_touch_action action)
+{
+	if (x < 0)
+		x = 0;
+	if (y < 0)
+		y = 0;
+	carlinkit_send_touch(player->ctx, (uint32_t)x, (uint32_t)y, action);
+}
+
+static void event_loop(struct player *player)
+{
+	SDL_Event event;
+
+	while (SDL_WaitEvent(&event)) {
+		if (event.type == SDL_EVENT_QUIT)
+			return;
+
+		if (event.type == player->video_event) {
+			/* One call takes all that is queued, so the events
+			 * for the rest find nothing */
+			if (decode_queue(player))
+				render(player);
+			continue;
+		}
+
+		switch (event.type) {
+		case SDL_EVENT_WINDOW_EXPOSED:
+			render(player);
+			break;
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+			if (event.button.button == SDL_BUTTON_LEFT)
+				send_touch(player, event.button.x,
+					   event.button.y,
+					   CARLINKIT_TOUCH_DOWN);
+			break;
+		case SDL_EVENT_MOUSE_MOTION:
+			if (!(event.motion.state & SDL_BUTTON_LMASK) ||
+			    event.motion.timestamp -
+					    player->last_touch_move_ns <
+				    TOUCH_MOVE_INTERVAL_NS)
+				break;
+			player->last_touch_move_ns = event.motion.timestamp;
+			send_touch(player, event.motion.x, event.motion.y,
+				   CARLINKIT_TOUCH_MOVE);
+			break;
+		case SDL_EVENT_MOUSE_BUTTON_UP:
+			if (event.button.button == SDL_BUTTON_LEFT)
+				send_touch(player, event.button.x,
+					   event.button.y, CARLINKIT_TOUCH_UP);
+			break;
+		}
+	}
+}
+
+static bool open_decoder(struct player *player)
+{
+	const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+
+	if (!codec)
+		return false;
+
+	player->decoder = avcodec_alloc_context3(codec);
+	player->packet = av_packet_alloc();
+	player->frame = av_frame_alloc();
+	if (!player->decoder || !player->packet || !player->frame)
+		return false;
+
+	/* Show each frame at once: the next may not come for a long time */
+	player->decoder->flags |= AV_CODEC_FLAG_LOW_DELAY;
+	player->decoder->thread_count = 1;
+
+	return avcodec_open2(player->decoder, codec, NULL) == 0;
+}
+
+static bool open_audio(struct player *player)
+{
+	SDL_AudioDeviceID device;
+	int i;
+
+	device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
+	if (!device)
+		return false;
+
+	for (i = 0; i < AUDIO_CHANNEL_COUNT; i++) {
+		player->specs[i].format = SDL_AUDIO_S16LE;
+		player->specs[i].channels = 2;
+		player->specs[i].freq = 44100;
+		player->streams[i] =
+			SDL_CreateAudioStream(&player->specs[i], NULL);
+		if (!player->streams[i] ||
+		    !SDL_BindAudioStream(device, player->streams[i]))
+			return false;
+	}
+
+	return true;
+}
+
+static void print_usage(const char *prog)
+{
+	printf("Usage: %s [options]\n", prog);
+	printf("\n");
+	printf("Options:\n");
+	printf("  -w <width>   Display width (default: 800)\n");
+	printf("  -h <height>  Display height (default: 480)\n");
+	printf("  -f <fps>     Frame rate (default: 30)\n");
+	printf("  -r <count>   Dongle resets while waiting for a phone "
+	       "(default: 5)\n");
+	printf("  -d           Enable debug logging\n");
+	printf("  -?           Show this help\n");
+}
+
+int main(int argc, char *argv[])
+{
+	struct carlinkit_config config;
+	struct player player = { 0 };
+	SDL_Window *window;
+	SDL_Thread *thread;
+	int status = 1;
+	int opt;
+
+	/* Show each line at once, also when the output is piped */
+	setvbuf(stdout, NULL, _IOLBF, 0);
+
+	carlinkit_config_init(&config);
+
+	while ((opt = getopt(argc, argv, "w:h:f:r:d?")) != -1) {
+		switch (opt) {
+		case 'w':
+			config.display.width = atoi(optarg);
+			break;
+		case 'h':
+			config.display.height = atoi(optarg);
+			break;
+		case 'f':
+			config.display.fps = atoi(optarg);
+			break;
+		case 'r':
+			config.phone_retries = atoi(optarg);
+			break;
+		case 'd':
+			carlinkit_set_log_level(CARLINKIT_LOG_DEBUG);
+			break;
+		case '?':
+		default:
+			print_usage(argv[0]);
+			return opt == '?' ? 0 : 1;
+		}
+	}
+
+	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
+		fprintf(stderr, "Failed to initialize SDL: %s\n",
+			SDL_GetError());
+		return 1;
+	}
+
+	player.video_event = SDL_RegisterEvents(1);
+	player.queue_lock = SDL_CreateMutex();
+	if (!player.video_event || !player.queue_lock ||
+	    !SDL_CreateWindowAndRenderer(
+		    "libcarlinkit player", (int)config.display.width,
+		    (int)config.display.height, 0, &window, &player.renderer)) {
+		fprintf(stderr, "Failed to create window: %s\n",
+			SDL_GetError());
+		goto out_sdl;
+	}
+
+	if (!open_audio(&player)) {
+		fprintf(stderr, "Failed to open audio: %s\n", SDL_GetError());
+		goto out_sdl;
+	}
+
+	if (!open_decoder(&player)) {
+		fprintf(stderr, "Failed to open H.264 decoder\n");
+		goto out_decoder;
+	}
+
+	if (carlinkit_init() != CARLINKIT_OK) {
+		fprintf(stderr, "Failed to initialize libcarlinkit\n");
+		goto out_decoder;
+	}
+
+	player.ctx = carlinkit_ctx_new(&config);
+	if (!player.ctx) {
+		fprintf(stderr, "Failed to create context\n");
+		goto out_lib;
+	}
+
+	player.callbacks.on_video = on_video;
+	player.callbacks.on_audio = on_audio;
+	player.callbacks.on_phone = on_phone;
+	player.callbacks.on_disconnect = on_disconnect;
+	player.callbacks.user_data = &player;
+
+	thread = SDL_CreateThread(connect_thread, "connect", &player);
+	if (!thread) {
+		fprintf(stderr, "Failed to create thread: %s\n",
+			SDL_GetError());
+		goto out_ctx;
+	}
+
+	render(&player);
+	event_loop(&player);
+
+	/* The second call is for a thread that had not started connecting */
+	carlinkit_disconnect(player.ctx);
+	SDL_WaitThread(thread, NULL);
+	carlinkit_disconnect(player.ctx);
+	status = 0;
+
+out_ctx:
+	carlinkit_ctx_free(player.ctx);
+out_lib:
+	carlinkit_exit();
+out_decoder:
+	free_queue(take_queue(&player));
+	av_frame_free(&player.frame);
+	av_packet_free(&player.packet);
+	avcodec_free_context(&player.decoder);
+out_sdl:
+	/* Closes the audio device and its streams, and the window */
+	SDL_Quit();
+
+	return status;
+}
