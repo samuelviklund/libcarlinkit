@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 11
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_MINOR 12
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes

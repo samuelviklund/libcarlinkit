@@ -79,9 +79,8 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [ ] Test repeated reconnects, prolonged streaming and suspend/resume on
       physical dongles. Record dongle models, firmware, phone platforms and
       results, and publish them.
-- [ ] ABI policy `[M6]`: bump SONAME per minor while 0.x, or freeze public
-      structs and add reserved padding (`SameMinorVersion` in the version
-      file).
+- [x] ABI policy `[M6]`: one SONAME per minor release while 0.x, and
+      `SameMinorVersion` in the version file. Decide the policy for 1.0.
 
 ---
 

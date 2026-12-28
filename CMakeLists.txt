@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(libcarlinkit
-    VERSION 0.11.1
+    VERSION 0.12.0
     DESCRIPTION "Carlinkit dongle communication library"
     LANGUAGES C
 )
@@ -93,10 +93,11 @@ set(CARLINKIT_HEADERS
 # Create library
 add_library(carlinkit ${CARLINKIT_SOURCES})
 
-# Set library properties
+# Set library properties.  Before 1.0 a minor release may change the layout of
+# the public structs, so each has its own SONAME.
 set_target_properties(carlinkit PROPERTIES
     VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR}
+    SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     PUBLIC_HEADER "${CARLINKIT_HEADERS}"
     C_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
@@ -166,7 +167,7 @@ configure_package_config_file(
 write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/carlinkitConfigVersion.cmake
     VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMajorVersion
+    COMPATIBILITY SameMinorVersion
 )
 
 install(FILES

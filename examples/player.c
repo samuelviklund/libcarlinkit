@@ -230,6 +230,7 @@ static void on_disconnect(struct carlinkit_ctx *ctx,
 /*
  * Connecting and starting can take a minute, so they run on their own thread
  * and the window stays responsive.  carlinkit_disconnect() cancels them.
+ * Returns the exit status of the program.
  */
 static int connect_thread(void *data)
 {
@@ -248,6 +249,7 @@ static int connect_thread(void *data)
 	} else if (ret != CARLINKIT_ERR_INTERRUPTED) {
 		fprintf(stderr, "Failed: %s\n", carlinkit_strerror(ret));
 		push_event(SDL_EVENT_QUIT);
+		return 1;
 	}
 
 	return 0;
@@ -550,9 +552,8 @@ int main(int argc, char *argv[])
 
 	/* The second call is for a thread that had not started connecting */
 	carlinkit_disconnect(player.ctx);
-	SDL_WaitThread(thread, NULL);
+	SDL_WaitThread(thread, &status);
 	carlinkit_disconnect(player.ctx);
-	status = 0;
 
 out_ctx:
 	carlinkit_ctx_free(player.ctx);

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0
+
+### Behavior Changes
+
+- The shared library is now `libcarlinkit.so.0.12`: before 1.0 each minor release has its own SONAME, because the public structs changed size between them while every release was `libcarlinkit.so.0`. An application built against an older release no longer loads a newer one, and must be rebuilt
+- `find_package(carlinkit)` only accepts a version with the same minor release
+
+### Bug Fixes
+
+- Fix `carlinkit_player` exiting with status 0 when it could not connect or start
+
 ## 0.11.1
 
 ### Bug Fixes
