@@ -1,6 +1,6 @@
 # libcarlinkit
 
-A C library for communicating with Carlinkit USB dongles (CPC200-CCPA, CPC200-Autokit, etc.) to enable CarPlay and Android Auto functionality.
+A C library for communicating with Carlinkit USB dongles. It receives the video and audio of a CarPlay session and sends touch and key input back. See [Tested with](#tested-with) for what has been run on real hardware: Android Auto and wireless connections are implemented but untested.
 
 ## Features
 
@@ -26,7 +26,7 @@ A C library for communicating with Carlinkit USB dongles (CPC200-CCPA, CPC200-Au
 
 ## Requirements
 
-- Linux (tested on Arch Linux)
+- Linux (run on Arch Linux and on a Raspberry Pi)
 - libusb-1.0
 - CMake 3.10+
 - pthread
@@ -44,11 +44,21 @@ sudo make install
 
 - `BUILD_SHARED_LIBS` - Build shared library (default: ON)
 - `BUILD_EXAMPLES` - Build example programs (default: ON)
+- `BUILD_TESTS` - Build the tests (default: ON)
+- `CARLINKIT_SANITIZE` - Build with sanitizers, such as `address,undefined` or `thread` (default: none)
 - `CARLINKIT_DEBUG` - Enable debug logging at compile time (default: OFF)
 - `CARLINKIT_FUZZ` - Build the libFuzzer harnesses in `tests/fuzz` (default: OFF, needs Clang)
 
 ```bash
 cmake -DCARLINKIT_DEBUG=ON ..
+```
+
+### Tests
+
+The tests use a fake USB layer and need no dongle:
+
+```bash
+ctest --test-dir build --output-on-failure
 ```
 
 ### Examples
@@ -191,6 +201,7 @@ config.box_name = "MyCarPlay";  /* Name shown on phone (default: CarlinKit) */
 config.screen_dpi = 200;        /* Screen DPI (default: 200) */
 config.night_mode = false;
 config.left_hand_drive = true;  /* default: true */
+config.wireless = false;        /* Wireless CarPlay/Android Auto, untested (default: false) */
 
 /* Timeout settings (milliseconds) */
 config.timeouts.usb_read_ms = 100;    /* default: 100 */
@@ -205,6 +216,72 @@ config.phone_retries = 5;       /* default: 5, 0 for none */
 /* Validate configuration */
 int ret = carlinkit_config_validate(&config);
 ```
+
+### Synchronous API
+
+Without callbacks, the library queues what the dongle sends and the application
+fetches it. Pass `NULL` to `carlinkit_start`:
+
+```c
+struct carlinkit_msg msg;
+int ret;
+
+carlinkit_start(ctx, NULL);
+
+for (;;) {
+	ret = carlinkit_recv_message(ctx, &msg, 100); /* wait up to 100 ms */
+	if (ret == CARLINKIT_ERR_TIMEOUT)
+		continue;
+	if (ret != CARLINKIT_OK)
+		break; /* CARLINKIT_ERR_NOT_CONNECTED after a stop or disconnect */
+
+	switch (msg.type) {
+	case CARLINKIT_MSG_VIDEO:
+		/* msg.video.nal_data, msg.video.nal_len */
+		break;
+	case CARLINKIT_MSG_AUDIO:
+		/* msg.audio.info, msg.audio.pcm_data, msg.audio.pcm_len */
+		break;
+	case CARLINKIT_MSG_PHONE:
+		/* msg.phone */
+		break;
+	case CARLINKIT_MSG_DISCONNECT:
+		/* msg.disconnect */
+		break;
+	default:
+		break;
+	}
+
+	carlinkit_msg_free(&msg);
+}
+```
+
+A timeout of 0 returns at once and a negative one waits without limit. Every
+callback has a message type; see `enum carlinkit_msg_type`.
+
+The queue holds 256 messages. When it is full the oldest message is dropped,
+whatever its type, so an application that falls behind can miss a phone or
+disconnect message. `queue_drops` of `carlinkit_get_stats` counts them. Fetch
+messages promptly, or use callbacks.
+
+### Hotplug
+
+```c
+void on_hotplug(bool connected, void *user)
+{
+	/* A dongle was plugged in or removed */
+}
+
+carlinkit_hotplug_register(on_hotplug, NULL);
+/* ... */
+carlinkit_hotplug_unregister();
+```
+
+The callback runs on its own thread and first reports a dongle that is already
+present, so an application can connect from it in both cases. The USB reset
+during `carlinkit_connect` is not reported. A dongle that no application has
+open may restart every few seconds, which is reported as a disconnect and a
+connect.
 
 ### Logging
 
@@ -347,11 +424,19 @@ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="1314", ATTR{idProduct}=="152*", MODE="0
 sudo udevadm control --reload-rules
 ```
 
-## Compatible Dongles
+## Tested with
 
-- CPC200-CCPA
-- CPC200-Autokit
-- Other Carlinkit dongles with Vendor ID 0x1314 and Product ID 0x152x
+| Dongle | USB ID | Firmware | Phone | Connection |
+| --- | --- | --- | --- | --- |
+| CPC200-AutoKit | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wired |
+
+Not tested, though the library has code for them:
+
+- Android Auto
+- Wireless CarPlay and Android Auto (`config.wireless`)
+- Other Carlinkit dongles, such as the CPC200-CCPA. The library opens any device with vendor ID 0x1314 and a product ID from 0x1520 to 0x152F
+
+Reports of what works on other dongles and phones are welcome.
 
 **Note:** Wired-to-wireless adapters (CPC200-CP2A, etc.) are NOT compatible. You need dongles designed for Android head units.
 

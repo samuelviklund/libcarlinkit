@@ -57,8 +57,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 ### Documentation
 
-- [ ] README: document the `wireless` field, the sync API, hotplug, and the
-      `CARLINKIT_SANITIZE` and `BUILD_TESTS` options.
+- [x] README: document the `wireless` field, the sync API, hotplug, and the
+      `CARLINKIT_SANITIZE` and `BUILD_TESTS` options, and list what has been
+      tested on hardware.
 
 ---
 

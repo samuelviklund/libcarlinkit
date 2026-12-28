@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+
+- README: list the hardware the library was tested with, and say that Android Auto and wireless are untested
+- README: document the synchronous API, hotplug, the `wireless` field and the `BUILD_TESTS` and `CARLINKIT_SANITIZE` options
+
 ## 0.12.0
 
 ### Behavior Changes
