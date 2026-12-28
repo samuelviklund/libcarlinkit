@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 10
-#define CARLINKIT_VERSION_PATCH 0
+#define CARLINKIT_VERSION_PATCH 1
 
 /*
  * Error codes
@@ -245,7 +245,7 @@ struct carlinkit_display_config {
 struct carlinkit_timeout_config {
 	int usb_read_ms;  /* USB read timeout (default: 100) */
 	int usb_write_ms; /* USB write timeout (default: 1000) */
-	int connect_ms;	  /* Connection timeout (default: 10000) */
+	int connect_ms;	  /* Connection timeout (default: 30000) */
 	int heartbeat_ms; /* Heartbeat interval (default: 2000, 0=disable) */
 	int phone_ready_ms; /* Phone connection timeout (default: 8000, 0=disable) */
 };

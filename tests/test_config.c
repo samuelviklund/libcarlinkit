@@ -15,7 +15,7 @@ static void test_config_defaults(void)
 	ASSERT_EQ(config.display.fps, 30);
 	ASSERT_EQ(config.timeouts.usb_read_ms, 100);
 	ASSERT_EQ(config.timeouts.usb_write_ms, 1000);
-	ASSERT_EQ(config.timeouts.connect_ms, 10000);
+	ASSERT_EQ(config.timeouts.connect_ms, 30000);
 	ASSERT_EQ(config.timeouts.heartbeat_ms, 2000);
 	ASSERT_EQ(config.timeouts.phone_ready_ms, 8000);
 	ASSERT_EQ(config.screen_dpi, 200);

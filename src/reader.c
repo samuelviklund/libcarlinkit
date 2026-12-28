@@ -246,7 +246,10 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 		float duration;
 
 		memcpy(&duration, pcm_data, sizeof(duration));
-		log_debug("audio volume duration: %.2f", duration);
+		log_debug("audio volume: channel=%d volume=%.2f duration=%.2f "
+			  "decode_type=%u audio_type=%u",
+			  info.channel, info.volume, duration, decode_type,
+			  le32toh(ahdr->audio_type));
 		return CARLINKIT_OK;
 	}
 

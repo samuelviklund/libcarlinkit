@@ -71,8 +71,11 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [ ] A phone plugged in after start was accepted 5 times out of 5 with
       `phone_retries = 0`, all within two minutes of starting. Test longer
       waits (20 minutes) and unplugging and replugging within a session.
-- [ ] The dongle took 10.7 s to return after the reset in one run, against a
-      default `connect_ms` of 10000. Raise the default.
+- [x] The dongle took 10.7 s to return after the reset in one run, against a
+      default `connect_ms` of 10000. The default is now 30000.
+- [ ] Report the dongle's volume messages (ducking) to the application. They
+      are only logged, so a navigation prompt plays over music at full
+      volume.
 - [ ] Test repeated reconnects, prolonged streaming and suspend/resume on
       physical dongles. Record dongle models, firmware, phone platforms and
       results, and publish them.

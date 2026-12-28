@@ -2,9 +2,14 @@
 
 ## 0.10.1
 
+### Behavior Changes
+
+- Raise the default `connect_ms` from 10000 to 30000: a dongle was seen to take 10.7 seconds to return after the USB reset
+
 ### Improvements
 
 - Document that the `volume` of `struct carlinkit_audio_info` is not a playback volume
+- Log the volume and channel of the dongle's volume messages at debug level
 
 ## 0.10.0
 

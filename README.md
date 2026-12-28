@@ -185,7 +185,7 @@ config.left_hand_drive = true;  /* default: true */
 /* Timeout settings (milliseconds) */
 config.timeouts.usb_read_ms = 100;    /* default: 100 */
 config.timeouts.usb_write_ms = 1000;  /* default: 1000 */
-config.timeouts.connect_ms = 10000;   /* default: 10000 */
+config.timeouts.connect_ms = 30000;   /* default: 30000 */
 config.timeouts.heartbeat_ms = 2000;  /* default: 2000, 0 to disable */
 config.timeouts.phone_ready_ms = 8000; /* default: 8000, 0 to disable */
 
