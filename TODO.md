@@ -16,7 +16,7 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] The clang-format CI job failed on the logging macros in
       `src/internal.h`, which clang-format 21 (CI) and 23 (local) wrapped
       differently. The macros no longer wrap.
-- [ ] Git tags: the latest is `v0.5.3`. Tag the releases since then.
+- [x] Git tags: `v0.5.3` to `v0.8.2` are tagged and pushed.
 
 ---
 
