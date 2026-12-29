@@ -1,6 +1,6 @@
 # libcarlinkit
 
-A C library for communicating with Carlinkit USB dongles. It receives the video and audio of a CarPlay session and sends touch and key input back. See [Tested with](#tested-with) for what has been run on real hardware: Android Auto and wireless connections are implemented but untested.
+A C library for communicating with Carlinkit USB dongles. It receives the video and audio of a CarPlay session and sends touch and key input back. See [Tested with](#tested-with) for what has been run on real hardware: Android Auto is implemented but untested.
 
 ## Features
 
@@ -70,6 +70,8 @@ Built into `build/examples`:
 - `carlinkit_dump` - write the video and audio to files
 - `carlinkit_dongle_info` - print the dongle's information
 - `carlinkit_reconnect_test` - repeat connect and disconnect
+
+`carlinkit_simple` and `carlinkit_player` take `-W` to turn on `config.wireless`, and `-?` lists their options.
 
 ### Fuzzing
 
@@ -201,7 +203,7 @@ config.box_name = "MyCarPlay";  /* Name shown on phone (default: CarlinKit) */
 config.screen_dpi = 200;        /* Screen DPI (default: 200) */
 config.night_mode = false;
 config.left_hand_drive = true;  /* default: true */
-config.wireless = false;        /* Wireless CarPlay/Android Auto, untested (default: false) */
+config.wireless = false;        /* Wireless CarPlay/Android Auto (default: false) */
 
 /* Timeout settings (milliseconds) */
 config.timeouts.usb_read_ms = 100;    /* default: 100 */
@@ -431,11 +433,12 @@ sudo udevadm control --reload-rules
 | Dongle | USB ID | Firmware | Phone | Connection |
 | --- | --- | --- | --- | --- |
 | CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wired |
+| CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wireless (`config.wireless`), with a phone the dongle was already paired with |
 
 Not tested, though the library has code for them:
 
-- Android Auto
-- Wireless CarPlay and Android Auto (`config.wireless`)
+- Android Auto, wired and wireless
+- Pairing a new phone for wireless CarPlay
 - Other Carlinkit dongles, such as the CPC200-CCPA. The library opens any device with vendor ID 0x1314 and a product ID from 0x1520 to 0x152F
 
 Reports of what works on other dongles and phones are welcome.

@@ -78,6 +78,14 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       results, and publish them.
 - [x] ABI policy: one SONAME per minor release while 0.x, and
       `SameMinorVersion` in the version file. Decide the policy for 1.0.
+- [ ] Wireless CarPlay worked once with an already-paired phone and
+      `phone_retries = 0`. Test it with the default retries, with a phone
+      paired for the first time, and going between cable and wireless within
+      a session.
+- [ ] In wireless mode the dongle reports its progress as commands (1003,
+      1007, 1004, 1009, 1008 seen) and sends message types 0x12, 0x23, 0x24,
+      0x25 and 0x26. The library drops them all. Decide what to report to
+      the application.
 
 ---
 

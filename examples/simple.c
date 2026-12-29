@@ -182,6 +182,7 @@ static void print_usage(const char *prog)
 	       "(default: 5)\n");
 	printf("  -n           Enable night mode\n");
 	printf("  -l           Left-hand drive\n");
+	printf("  -W           Enable wireless CarPlay and Android Auto\n");
 	printf("  -d           Enable debug logging\n");
 	printf("  -?           Show this help\n");
 }
@@ -203,7 +204,7 @@ int main(int argc, char *argv[])
 	carlinkit_config_init(&config);
 
 	/* Parse arguments */
-	while ((opt = getopt(argc, argv, "w:h:f:b:r:nld?")) != -1) {
+	while ((opt = getopt(argc, argv, "w:h:f:b:r:nlWd?")) != -1) {
 		switch (opt) {
 		case 'w':
 			config.display.width = atoi(optarg);
@@ -225,6 +226,9 @@ int main(int argc, char *argv[])
 			break;
 		case 'l':
 			config.left_hand_drive = true;
+			break;
+		case 'W':
+			config.wireless = true;
 			break;
 		case 'd':
 			debug = true;

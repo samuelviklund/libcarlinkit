@@ -5,6 +5,11 @@
 ### Improvements
 
 - CI builds the libFuzzer harnesses and runs each for a minute under ASan and UBSan
+- `carlinkit_simple` and `carlinkit_player` take `-W` to turn on `config.wireless`
+
+### Documentation
+
+- README: wireless CarPlay is tested with a phone the dongle was already paired with
 
 ## 0.12.3
 

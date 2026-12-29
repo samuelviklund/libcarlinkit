@@ -514,6 +514,7 @@ static void print_usage(const char *prog)
 	printf("  -f <fps>     Frame rate (default: 30)\n");
 	printf("  -r <count>   Dongle resets while waiting for a phone "
 	       "(default: 5)\n");
+	printf("  -W           Enable wireless CarPlay and Android Auto\n");
 	printf("  -d           Enable debug logging\n");
 	printf("  -?           Show this help\n");
 }
@@ -532,7 +533,7 @@ int main(int argc, char *argv[])
 
 	carlinkit_config_init(&config);
 
-	while ((opt = getopt(argc, argv, "w:h:f:r:d?")) != -1) {
+	while ((opt = getopt(argc, argv, "w:h:f:r:Wd?")) != -1) {
 		switch (opt) {
 		case 'w':
 			config.display.width = atoi(optarg);
@@ -545,6 +546,9 @@ int main(int argc, char *argv[])
 			break;
 		case 'r':
 			config.phone_retries = atoi(optarg);
+			break;
+		case 'W':
+			config.wireless = true;
 			break;
 		case 'd':
 			carlinkit_set_log_level(CARLINKIT_LOG_DEBUG);
