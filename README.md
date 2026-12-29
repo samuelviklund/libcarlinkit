@@ -430,7 +430,7 @@ sudo udevadm control --reload-rules
 
 | Dongle | USB ID | Firmware | Phone | Connection |
 | --- | --- | --- | --- | --- |
-| CPC200-AutoKit | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wired |
+| CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wired |
 
 Not tested, though the library has code for them:
 

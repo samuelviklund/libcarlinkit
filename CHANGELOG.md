@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+
+- README: note that the tested CPC200-AutoKit dongle was sold as CCPW
+
 ## 0.12.2
 
 ### Improvements
