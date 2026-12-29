@@ -705,6 +705,21 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 }
 
 /*
+ * Record whether the dongle has a wireless connection attempt open.  The
+ * payload of the messages that open one is the phone's Bluetooth address.
+ */
+static void set_phone_connecting(struct carlinkit_ctx *ctx, bool connecting,
+				 const uint8_t *payload, uint32_t len)
+{
+	log_debug("Bluetooth: %s %.*s", connecting ? "connecting" : "ended",
+		  (int)MIN(len, 17), len ? (const char *)payload : "");
+
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->phone_connecting = connecting;
+	pthread_mutex_unlock(&ctx->state_lock);
+}
+
+/*
  * Record the phone's status and deliver its type to the application
  */
 static void set_phone(struct carlinkit_ctx *ctx, bool plugged,
@@ -786,20 +801,53 @@ static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 	log_debug("command: %u", value);
 
-	if (value != CARLINKIT_CMD_REQUEST_HOST_UI)
-		return CARLINKIT_OK;
+	if (value == CARLINKIT_CMD_REQUEST_HOST_UI) {
+		log_info("request host UI (back to car)");
 
-	log_info("request host UI (back to car)");
+		if (get_callbacks(ctx, &cb)) {
+			if (cb.on_request_host_ui)
+				cb.on_request_host_ui(ctx, cb.user_data);
+		} else {
+			msg.type = CARLINKIT_MSG_REQUEST_HOST_UI;
+			queue_msg(ctx, &msg);
+		}
+
+		return CARLINKIT_OK;
+	}
 
 	if (get_callbacks(ctx, &cb)) {
-		if (cb.on_request_host_ui)
-			cb.on_request_host_ui(ctx, cb.user_data);
+		if (cb.on_command)
+			cb.on_command(ctx, value, cb.user_data);
 	} else {
-		msg.type = CARLINKIT_MSG_REQUEST_HOST_UI;
+		msg.type = CARLINKIT_MSG_COMMAND;
+		msg.command = value;
 		queue_msg(ctx, &msg);
 	}
 
 	return CARLINKIT_OK;
+}
+
+/* How much of an unknown message's payload is logged */
+#define UNKNOWN_LOG_BYTES 128
+
+/*
+ * Log a message the library has no use for, with the start of its payload
+ */
+static void log_unknown_message(uint32_t type, const uint8_t *payload,
+				uint32_t len)
+{
+	char hex[2 * UNKNOWN_LOG_BYTES + 1] = "";
+	uint32_t shown = MIN(len, UNKNOWN_LOG_BYTES);
+	uint32_t i;
+
+	if (carlinkit_get_log_level() < CARLINKIT_LOG_DEBUG)
+		return;
+
+	for (i = 0; i < shown; i++)
+		snprintf(hex + 2 * i, 3, "%02x", payload[i]);
+
+	log_debug("unknown message type: 0x%02X len=%u data=%s", type, len,
+		  hex);
 }
 
 /*
@@ -935,8 +983,17 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		log_debug("box settings message");
 		break;
 
+	case CARLINKIT_WIRE_BT_CONNECTING:
+	case CARLINKIT_WIRE_BT_LINKED:
+		set_phone_connecting(ctx, true, payload, len);
+		break;
+
+	case CARLINKIT_WIRE_BT_ENDED:
+		set_phone_connecting(ctx, false, payload, len);
+		break;
+
 	default:
-		log_debug("unknown message type: 0x%02X len=%u", type, len);
+		log_unknown_message(type, payload, len);
 		break;
 	}
 

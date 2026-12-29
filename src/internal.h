@@ -26,6 +26,9 @@
 #define CARLINKIT_DEFAULT_PHONE_READY_MS     8000
 #define CARLINKIT_DEFAULT_PHONE_RETRIES	     5
 
+/* How much longer carlinkit_start() waits for a phone that is connecting */
+#define CARLINKIT_PHONE_CONNECTING_MS 30000
+
 /*
  * Configuration limits
  */
@@ -173,7 +176,8 @@ struct carlinkit_ctx {
 	/* State */
 	enum carlinkit_state state;
 	enum carlinkit_phone_type phone_type;
-	bool phone_plugged; /* also set for unsupported phone types */
+	bool phone_plugged;    /* also set for unsupported phone types */
+	bool phone_connecting; /* a wireless connection attempt is open */
 	pthread_mutex_t state_lock;
 
 	/* USB */

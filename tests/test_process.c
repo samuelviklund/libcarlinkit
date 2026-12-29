@@ -733,6 +733,64 @@ static void test_dispatch_command_host_ui(void)
 	PASS();
 }
 
+static void test_dispatch_command(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_header hdr;
+	struct carlinkit_msg msg;
+	uint32_t cmd = htole32(CARLINKIT_CMD_BT_CONNECTED);
+
+	TEST(dispatch_command);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_COMMAND);
+	carlinkit_set_length(&hdr, sizeof(cmd));
+	ASSERT_EQ(carlinkit_process_message(ctx, &hdr, (uint8_t *)&cmd),
+		  CARLINKIT_OK);
+
+	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_COMMAND);
+	ASSERT_EQ(msg.command, CARLINKIT_CMD_BT_CONNECTED);
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+
+	carlinkit_msg_free(&msg);
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_dispatch_phone_connecting(void)
+{
+	static const char address[] = "AA:BB:CC:DD:EE:FF";
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_header hdr;
+
+	TEST(dispatch_phone_connecting);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_BT_CONNECTING);
+	carlinkit_set_length(&hdr, 17);
+	carlinkit_process_message(ctx, &hdr, (const uint8_t *)address);
+	ASSERT_TRUE(ctx->phone_connecting);
+
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_BT_ENDED);
+	carlinkit_set_length(&hdr, 0);
+	carlinkit_process_message(ctx, &hdr, NULL);
+	ASSERT_TRUE(!ctx->phone_connecting);
+
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_BT_LINKED);
+	carlinkit_set_length(&hdr, 17);
+	carlinkit_process_message(ctx, &hdr, (const uint8_t *)address);
+	ASSERT_TRUE(ctx->phone_connecting);
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 static void test_dispatch_media_json(void)
 {
 	struct carlinkit_ctx *ctx;
@@ -1084,6 +1142,45 @@ static void test_dispatch_unknown_type(void)
 	PASS();
 }
 
+static char logged[512];
+
+static void keep_log(enum carlinkit_log_level level, const char *func,
+		     const char *message, void *user)
+{
+	snprintf(logged, sizeof(logged), "%s", message);
+}
+
+static void test_dispatch_unknown_type_logged(void)
+{
+	static const uint8_t payload[200] = { 0x01, 0xAB };
+	enum carlinkit_log_level level = carlinkit_get_log_level();
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_header hdr;
+
+	TEST(dispatch_unknown_type_logged);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	carlinkit_set_log_callback(keep_log, NULL);
+	carlinkit_set_log_level(CARLINKIT_LOG_DEBUG);
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, 0x26);
+	carlinkit_set_length(&hdr, 2);
+	carlinkit_process_message(ctx, &hdr, payload);
+	ASSERT_STR_EQ(logged, "unknown message type: 0x26 len=2 data=01ab");
+
+	/* Only the start of a long payload */
+	carlinkit_set_length(&hdr, sizeof(payload));
+	carlinkit_process_message(ctx, &hdr, payload);
+	ASSERT_EQ(strlen(strstr(logged, "data=") + 5), 2 * 128);
+
+	carlinkit_set_log_level(level);
+	carlinkit_set_log_callback(NULL, NULL);
+	free_test_ctx(ctx);
+	PASS();
+}
+
 /* --- Callback delivery tests --- */
 
 /* What the callbacks received */
@@ -1097,6 +1194,7 @@ static struct {
 	enum carlinkit_phone_type phone;
 	char text[32];
 	uint32_t duration_ms;
+	uint32_t command;
 	float volume;
 	void *user;
 } seen;
@@ -1180,6 +1278,12 @@ static void on_dongle_info(struct carlinkit_ctx *ctx,
 	snprintf(seen.text, sizeof(seen.text), "%s", info->firmware_version);
 }
 
+static void on_command(struct carlinkit_ctx *ctx, uint32_t command, void *user)
+{
+	see(user);
+	seen.command = command;
+}
+
 static const struct carlinkit_callbacks all_callbacks = {
 	.on_video = on_video,
 	.on_audio = on_audio,
@@ -1190,6 +1294,7 @@ static const struct carlinkit_callbacks all_callbacks = {
 	.on_phone = on_phone,
 	.on_request_host_ui = on_request_host_ui,
 	.on_dongle_info = on_dongle_info,
+	.on_command = on_command,
 	.user_data = &seen,
 };
 
@@ -1213,6 +1318,8 @@ static const uint8_t cover_payload[] = { 3, 0, 0, 0, 0x89, 'P', 'N', 'G' };
 static const uint8_t plugged_payload[] = { CARLINKIT_PHONE_WIRE_AA, 0, 0, 0 };
 static const uint8_t host_ui_payload[] = { CARLINKIT_CMD_REQUEST_HOST_UI, 0, 0,
 					   0 };
+/* CARLINKIT_CMD_WIFI_CONNECTED, 1009 */
+static const uint8_t wifi_connected_payload[] = { 0xF1, 0x03, 0, 0 };
 
 static void test_callback_streams(void)
 {
@@ -1302,9 +1409,16 @@ static void test_callback_events(void)
 	ASSERT_EQ(seen.phone, CARLINKIT_PHONE_NONE);
 	ASSERT_EQ(ctx->phone_type, CARLINKIT_PHONE_NONE);
 
+	/* Not also reported as a command */
 	dispatch(ctx, CARLINKIT_WIRE_COMMAND, host_ui_payload,
 		 sizeof(host_ui_payload));
 	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.command, 0);
+
+	dispatch(ctx, CARLINKIT_WIRE_COMMAND, wifi_connected_payload,
+		 sizeof(wifi_connected_payload));
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.command, CARLINKIT_CMD_WIFI_CONNECTED);
 
 	dispatch(ctx, CARLINKIT_WIRE_SOFTWARE_VERSION, "2.0.1", 5);
 	ASSERT_EQ(seen.count, 1);
@@ -1334,6 +1448,8 @@ static void test_callback_unused(void)
 		{ CARLINKIT_WIRE_UNPLUGGED, NULL, 0 },
 		{ CARLINKIT_WIRE_COMMAND, host_ui_payload,
 		  sizeof(host_ui_payload) },
+		{ CARLINKIT_WIRE_COMMAND, wifi_connected_payload,
+		  sizeof(wifi_connected_payload) },
 		{ CARLINKIT_WIRE_SOFTWARE_VERSION, "2.0.1", 5 },
 	};
 	struct carlinkit_ctx *ctx;
@@ -1388,6 +1504,8 @@ void test_process(void)
 	test_dispatch_phone_plugged();
 	test_dispatch_phone_unplugged();
 	test_dispatch_command_host_ui();
+	test_dispatch_command();
+	test_dispatch_phone_connecting();
 	test_dispatch_media_json();
 	test_media_delta();
 	test_media_empty_clears();
@@ -1397,6 +1515,7 @@ void test_process(void)
 	test_dispatch_dongle_info();
 	test_dispatch_album_cover();
 	test_dispatch_unknown_type();
+	test_dispatch_unknown_type_logged();
 
 	/* Callback delivery */
 	test_callback_streams();

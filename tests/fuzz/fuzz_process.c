@@ -88,6 +88,11 @@ static void on_album_cover(struct carlinkit_ctx *ctx, const uint8_t *data,
 	touch(data, size);
 }
 
+static void on_command(struct carlinkit_ctx *ctx, uint32_t command, void *user)
+{
+	sink = sink + command;
+}
+
 static const struct carlinkit_callbacks callbacks = {
 	.on_video = on_video,
 	.on_audio = on_audio,
@@ -95,6 +100,7 @@ static const struct carlinkit_callbacks callbacks = {
 	.on_media = on_media,
 	.on_dongle_info = on_dongle_info,
 	.on_album_cover = on_album_cover,
+	.on_command = on_command,
 };
 
 static void drain_queue(struct carlinkit_ctx *ctx)

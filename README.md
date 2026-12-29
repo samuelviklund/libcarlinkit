@@ -376,6 +376,41 @@ Seen from a dongle: media to 0.2 over 500 ms before the prompt, and back to 1.0
 over 500 ms after it. The `volume` of `struct carlinkit_audio_info` is not a
 playback volume: it is 0 with normal audio.
 
+### Wireless
+
+With `config.wireless` set, the dongle also accepts a phone over Bluetooth and
+WiFi. A new phone is paired by choosing the dongle's Bluetooth name
+(`bt_name` of the dongle information) in the phone's Bluetooth settings; a
+phone it already knows connects by itself.
+
+```c
+void on_command(struct carlinkit_ctx *ctx, uint32_t command, void *user)
+{
+	switch (command) {
+	case CARLINKIT_CMD_BT_CONNECTED:
+		/* A phone is connecting */
+		break;
+	case CARLINKIT_CMD_WIFI_CONNECTED:
+		break;
+	}
+}
+
+config.wireless = true;
+callbacks.on_command = on_command;
+```
+
+`on_command` reports every command the dongle sends, as its number. Seen from a
+dongle while a phone connects: scanning, Bluetooth connected, device found, WiFi
+connected, and Bluetooth disconnected once the session runs over WiFi. A step
+can be missing, so take `on_phone` as the sign that the phone is connected.
+
+A known phone connected within 5 seconds in tests. While the dongle reports
+that a phone is connecting over Bluetooth, `carlinkit_start()` puts off its
+reset for up to 30 seconds, so that a pairing prompt on the phone is not cut
+off. Between attempts the resets still take the dongle off Bluetooth for a few
+seconds each: set `phone_retries` to 0 to avoid that while pairing a new
+phone.
+
 ### Dongle Information
 
 ```c
@@ -433,12 +468,11 @@ sudo udevadm control --reload-rules
 | Dongle | USB ID | Firmware | Phone | Connection |
 | --- | --- | --- | --- | --- |
 | CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wired |
-| CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wireless (`config.wireless`), with a phone the dongle was already paired with |
+| CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wireless (`config.wireless`), with a known phone and with pairing a new one |
 
 Not tested, though the library has code for them:
 
 - Android Auto, wired and wireless
-- Pairing a new phone for wireless CarPlay
 - Other Carlinkit dongles, such as the CPC200-CCPA. The library opens any device with vendor ID 0x1314 and a product ID from 0x1520 to 0x152F
 
 Reports of what works on other dongles and phones are welcome.

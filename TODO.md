@@ -78,14 +78,15 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       results, and publish them.
 - [x] ABI policy: one SONAME per minor release while 0.x, and
       `SameMinorVersion` in the version file. Decide the policy for 1.0.
-- [ ] Wireless CarPlay worked once with an already-paired phone and
-      `phone_retries = 0`. Test it with the default retries, with a phone
-      paired for the first time, and going between cable and wireless within
-      a session.
-- [ ] In wireless mode the dongle reports its progress as commands (1003,
-      1007, 1004, 1009, 1008 seen) and sends message types 0x12, 0x23, 0x24,
-      0x25 and 0x26. The library drops them all. Decide what to report to
-      the application.
+- [ ] Wireless CarPlay worked with a known phone and with pairing a new
+      one, with and without retries. The dongle gives up an attempt after
+      about 32 s, also while the phone shows its pairing code. Test going
+      between cable and wireless within a session.
+- [ ] Wireless messages seen from the dongle: 0x12 is the paired-device
+      list (address and name per line), 0x23 the address of the phone being
+      tried, 0x24 the address of the phone that connected, 0x25 the end of
+      an attempt, 0x26 unknown (empty, during init). Decide whether to
+      report the list and the addresses to the application.
 
 ---
 

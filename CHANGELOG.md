@@ -1,15 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
+
+### New Features
+
+- `on_command` callback and `CARLINKIT_MSG_COMMAND`: every command the dongle sends is reported as its number, except the request for the host UI, which keeps its own callback. `enum carlinkit_command` names the steps of a wireless connection (`CARLINKIT_CMD_SCANNING_DEVICE` to `CARLINKIT_CMD_WIFI_DISCONNECTED`). `struct carlinkit_callbacks` grew, so applications must be rebuilt
+
+### Bug Fixes
+
+- Fix `carlinkit_start()` resetting the dongle while a phone was connecting wirelessly, which made the phone report that the connection failed. While the dongle reports an open Bluetooth attempt, the wait for a phone is extended by up to 30 seconds
+- The retry log line of `carlinkit_start()` no longer gives a wait of `phone_ready_ms`, which was wrong after an extended wait. It reads `phone not connected, retrying`
 
 ### Improvements
 
+- The debug log line for a message type the library does not handle shows the first 128 bytes of its payload
 - CI builds the libFuzzer harnesses and runs each for a minute under ASan and UBSan
 - `carlinkit_simple` and `carlinkit_player` take `-W` to turn on `config.wireless`
 
 ### Documentation
 
-- README: wireless CarPlay is tested with a phone the dongle was already paired with
+- README: wireless CarPlay is tested with a known phone and with a newly paired one
+- README: new Wireless section
 
 ## 0.12.3
 

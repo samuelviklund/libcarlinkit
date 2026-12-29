@@ -97,6 +97,40 @@ static void on_audio_volume(struct carlinkit_ctx *ctx,
 }
 
 /*
+ * Command callback - called for each command from the dongle, such as the
+ * steps of a wireless connection
+ */
+static void on_command(struct carlinkit_ctx *ctx, uint32_t command, void *user)
+{
+	(void)ctx;
+	(void)user;
+
+	switch (command) {
+	case CARLINKIT_CMD_SCANNING_DEVICE:
+		printf("Wireless: scanning\n");
+		break;
+	case CARLINKIT_CMD_DEVICE_FOUND:
+		printf("Wireless: device found\n");
+		break;
+	case CARLINKIT_CMD_BT_CONNECTED:
+		printf("Wireless: Bluetooth connected\n");
+		break;
+	case CARLINKIT_CMD_BT_DISCONNECTED:
+		printf("Wireless: Bluetooth disconnected\n");
+		break;
+	case CARLINKIT_CMD_WIFI_CONNECTED:
+		printf("Wireless: WiFi connected\n");
+		break;
+	case CARLINKIT_CMD_WIFI_DISCONNECTED:
+		printf("Wireless: WiFi disconnected\n");
+		break;
+	default:
+		printf("Command: %u\n", command);
+		break;
+	}
+}
+
+/*
  * Media info callback - called when now-playing info changes
  */
 static void on_media(struct carlinkit_ctx *ctx,
@@ -295,6 +329,7 @@ int main(int argc, char *argv[])
 	callbacks.on_video = on_video;
 	callbacks.on_audio = on_audio;
 	callbacks.on_audio_volume = on_audio_volume;
+	callbacks.on_command = on_command;
 	callbacks.on_media = on_media;
 	callbacks.on_state = on_state;
 	callbacks.on_phone = on_phone;

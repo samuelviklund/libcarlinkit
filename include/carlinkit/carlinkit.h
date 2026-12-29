@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 12
-#define CARLINKIT_VERSION_PATCH 3
+#define CARLINKIT_VERSION_MINOR 13
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -70,7 +70,9 @@ enum carlinkit_disconnect_reason {
 };
 
 /*
- * Command values for carlinkit_send_command()
+ * Command values.  The first group is sent with carlinkit_send_command().
+ * The second is reported by the dongle through on_command while a phone
+ * connects wirelessly; a dongle may leave steps out.
  */
 enum carlinkit_command {
 	CARLINKIT_CMD_SIRI = 5,
@@ -83,6 +85,15 @@ enum carlinkit_command {
 	CARLINKIT_CMD_NEXT = 204,
 	CARLINKIT_CMD_PREV = 205,
 	CARLINKIT_CMD_BACK = 106,
+
+	CARLINKIT_CMD_SCANNING_DEVICE = 1003,
+	CARLINKIT_CMD_DEVICE_FOUND = 1004,
+	CARLINKIT_CMD_DEVICE_NOT_FOUND = 1005,
+	CARLINKIT_CMD_CONNECT_DEVICE_FAILED = 1006,
+	CARLINKIT_CMD_BT_CONNECTED = 1007,
+	CARLINKIT_CMD_BT_DISCONNECTED = 1008,
+	CARLINKIT_CMD_WIFI_CONNECTED = 1009,
+	CARLINKIT_CMD_WIFI_DISCONNECTED = 1010,
 };
 
 /*
@@ -347,6 +358,14 @@ typedef void (*carlinkit_album_cover_cb)(struct carlinkit_ctx *ctx,
 					 const uint8_t *data, size_t size,
 					 void *user);
 
+/*
+ * A command from the dongle, as its number: see enum carlinkit_command for
+ * the ones with a name.  The request for the host UI is not reported here but
+ * through on_request_host_ui.
+ */
+typedef void (*carlinkit_command_cb)(struct carlinkit_ctx *ctx,
+				     uint32_t command, void *user);
+
 typedef void (*carlinkit_hotplug_cb)(bool connected, void *user);
 
 typedef void (*carlinkit_log_cb)(enum carlinkit_log_level level,
@@ -368,6 +387,7 @@ struct carlinkit_callbacks {
 	carlinkit_dongle_info_cb on_dongle_info;
 	carlinkit_album_cover_cb on_album_cover;
 	carlinkit_audio_volume_cb on_audio_volume;
+	carlinkit_command_cb on_command;
 	void *user_data;
 };
 
@@ -386,6 +406,7 @@ enum carlinkit_msg_type {
 	CARLINKIT_MSG_DONGLE_INFO = 9,
 	CARLINKIT_MSG_ALBUM_COVER = 10,
 	CARLINKIT_MSG_AUDIO_VOLUME = 11,
+	CARLINKIT_MSG_COMMAND = 12,
 };
 
 /*
@@ -422,6 +443,7 @@ struct carlinkit_msg {
 			float volume;
 			uint32_t duration_ms;
 		} audio_volume;
+		uint32_t command;
 	};
 };
 

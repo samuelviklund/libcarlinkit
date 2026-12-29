@@ -755,6 +755,7 @@ static void close_connection(struct carlinkit_ctx *ctx)
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
 	ctx->phone_plugged = false;
+	ctx->phone_connecting = false;
 	set_state_unlock(ctx, CARLINKIT_STATE_DISCONNECTED);
 }
 
@@ -870,6 +871,7 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 	atomic_store(&ctx->reader_running, false);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
 	ctx->phone_plugged = false;
+	ctx->phone_connecting = false;
 	set_state_unlock(ctx, CARLINKIT_STATE_DISCONNECTED);
 
 	if (cb) {
@@ -958,31 +960,44 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 }
 
 /*
- * Wait for a phone to connect within the given timeout.
+ * Wait for a phone to connect within the given timeout, and longer while the
+ * dongle reports a wireless connection attempt: a reset would break it off.
  * Returns true if a phone connected, false on timeout, cancellation or loss
  * of the connection.
  */
 static bool wait_for_phone(struct carlinkit_ctx *ctx, int timeout_ms)
 {
 	int elapsed_ms = 0;
+	int limit_ms;
 	bool plugged;
+	bool connecting;
+	bool extended = false;
 
-	while (elapsed_ms < timeout_ms) {
+	for (;;) {
 		if (!atomic_load(&ctx->reader_running))
 			return false;
 
 		pthread_mutex_lock(&ctx->state_lock);
 		plugged = ctx->phone_plugged;
+		connecting = ctx->phone_connecting;
 		pthread_mutex_unlock(&ctx->state_lock);
 		if (plugged)
 			return true;
+
+		limit_ms = timeout_ms;
+		if (connecting)
+			limit_ms += CARLINKIT_PHONE_CONNECTING_MS;
+		if (elapsed_ms >= limit_ms)
+			return false;
+		if (elapsed_ms >= timeout_ms && !extended) {
+			log_info("a phone is connecting, waiting longer");
+			extended = true;
+		}
 
 		if (!sleep_cancellable(ctx, 100))
 			return false;
 		elapsed_ms += 100;
 	}
-
-	return false;
 }
 
 /*
@@ -1046,9 +1061,8 @@ static int start_with_retries(struct carlinkit_ctx *ctx)
 			return CARLINKIT_ERR_INTERRUPTED;
 
 		if (atomic_load(&ctx->reader_running))
-			log_warn(
-				"phone not connected after %d ms, retrying (%d/%d)",
-				phone_ready_ms, attempt + 1, retries);
+			log_warn("phone not connected, retrying (%d/%d)",
+				 attempt + 1, retries);
 		else
 			log_warn("connection lost, reconnecting (%d/%d)",
 				 attempt + 1, retries);

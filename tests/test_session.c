@@ -5,6 +5,7 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -113,6 +114,20 @@ static void queue_phone_plugged(uint32_t type)
 	fake_usb_queue_read(&msg, sizeof(msg), 0);
 }
 
+static void queue_message(uint32_t type, const void *payload, size_t len)
+{
+	uint8_t msg[sizeof(struct carlinkit_header) + 32];
+	struct carlinkit_header hdr;
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, type);
+	carlinkit_set_length(&hdr, (uint32_t)len);
+	memcpy(msg, &hdr, sizeof(hdr));
+	if (len > 0)
+		memcpy(msg + sizeof(hdr), payload, len);
+	fake_usb_queue_read(msg, sizeof(hdr) + len, 0);
+}
+
 static void *start_thread(void *arg)
 {
 	start_result = carlinkit_start(arg, &callbacks);
@@ -207,6 +222,61 @@ static void test_start_one_retry(void)
 {
 	TEST(start_with_one_retry);
 	check_retries(1);
+}
+
+/*
+ * A phone that is connecting wirelessly when the wait runs out is waited for,
+ * not cut off by a reset
+ */
+static void test_start_waits_for_connecting_phone(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int opens;
+
+	TEST(start_waits_for_connecting_phone);
+	ctx = connect_ctx(300);
+	ASSERT_NOT_NULL(ctx);
+	opens = fake_usb_open_count();
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(100000);
+	queue_message(CARLINKIT_WIRE_BT_CONNECTING, "AA:BB:CC:DD:EE:FF", 17);
+	usleep(900000);
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
+	pthread_join(thread, NULL);
+
+	ASSERT_EQ(start_result, CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_open_count(), opens);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_CARPLAY);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* An attempt that ended no longer holds the reset back */
+static void test_start_resets_after_failed_attempt(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int opens;
+
+	TEST(start_resets_after_failed_attempt);
+	ctx = connect_ctx_retries(300, 1);
+	ASSERT_NOT_NULL(ctx);
+	opens = fake_usb_open_count();
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(100000);
+	queue_message(CARLINKIT_WIRE_BT_CONNECTING, "AA:BB:CC:DD:EE:FF", 17);
+	queue_message(CARLINKIT_WIRE_BT_ENDED, NULL, 0);
+	pthread_join(thread, NULL);
+
+	ASSERT_EQ(start_result, CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_open_count(), opens + 2);
+
+	free_ctx(ctx);
+	PASS();
 }
 
 /*
@@ -578,6 +648,8 @@ void test_session(void)
 	test_start_unsupported_phone();
 	test_start_no_retries();
 	test_start_one_retry();
+	test_start_waits_for_connecting_phone();
+	test_start_resets_after_failed_attempt();
 	test_disconnect_cancels_wait();
 	test_disconnect_cancels_retry();
 	test_disconnect_cancels_connect();
