@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- CI builds the libFuzzer harnesses and runs each for a minute under ASan and UBSan
+
 ## 0.12.3
 
 ### Bug Fixes

@@ -39,8 +39,8 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 - [x] libFuzzer harnesses over `carlinkit_process_message` and `json_get_*`
       in `tests/fuzz`, run under ASan and UBSan.
-- [ ] Run the fuzzers in CI, and fuzz the reader's framing and resync through
-      the fake USB.
+- [x] Run the fuzzers in CI, for a minute each.
+- [ ] Fuzz the reader's framing and resync through the fake USB.
 - [ ] ARM CI job, ideally 32-bit, or a test run on the Raspberry Pi.
 - [ ] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and
       `MEDIA` messages (video and audio are covered).

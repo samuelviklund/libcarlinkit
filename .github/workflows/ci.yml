@@ -53,6 +53,39 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
 
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev
+      - name: Reduce ASLR entropy
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug -DCARLINKIT_FUZZ=ON -DCARLINKIT_SANITIZE=address,undefined
+      - name: Build
+        run: cmake --build build --target fuzz_process fuzz_json
+      # A short run: it keeps the harnesses building and finds shallow bugs.
+      # Longer runs are done by hand, see the README.
+      - name: Fuzz message processing
+        run: ./build/tests/fuzz/fuzz_process -max_total_time=60 -print_final_stats=1
+      - name: Fuzz JSON
+        run: ./build/tests/fuzz/fuzz_json -max_total_time=60 -print_final_stats=1
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: |
+            crash-*
+            leak-*
+            timeout-*
+            oom-*
+          if-no-files-found: ignore
+
   format:
     name: clang-format
     runs-on: ubuntu-latest
