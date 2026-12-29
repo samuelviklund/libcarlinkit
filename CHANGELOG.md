@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.12.3
+
+### Bug Fixes
+
+- Fix the retry log line of `carlinkit_start` saying `phone not connected after 8000 ms` when the dongle was lost or could not be reopened. It now says `connection lost, reconnecting` in that case
+- Fix `OEM icon sent` being logged when one of its writes failed
 
 ### Documentation
 

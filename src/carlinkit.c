@@ -1045,8 +1045,13 @@ static int start_with_retries(struct carlinkit_ctx *ctx)
 		if (atomic_load(&ctx->cancel) > 0)
 			return CARLINKIT_ERR_INTERRUPTED;
 
-		log_warn("phone not connected after %d ms, retrying (%d/%d)",
-			 phone_ready_ms, attempt + 1, retries);
+		if (atomic_load(&ctx->reader_running))
+			log_warn(
+				"phone not connected after %d ms, retrying (%d/%d)",
+				phone_ready_ms, attempt + 1, retries);
+		else
+			log_warn("connection lost, reconnecting (%d/%d)",
+				 attempt + 1, retries);
 
 		if (restart_streaming(ctx) == CARLINKIT_ERR_INTERRUPTED)
 			return CARLINKIT_ERR_INTERRUPTED;

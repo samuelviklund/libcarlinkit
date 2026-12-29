@@ -274,6 +274,7 @@ static int send_oem_icon(struct carlinkit_ctx *ctx)
 	const struct carlinkit_oem_icon *icon = &ctx->config.oem_icon;
 	const char *box_name;
 	char conf[512];
+	bool sent = true;
 	int ret;
 
 	if (!icon->data || icon->size == 0)
@@ -281,16 +282,22 @@ static int send_oem_icon(struct carlinkit_ctx *ctx)
 
 	/* Send icon PNG to all three size paths */
 	ret = send_config_file(ctx, FILENAME_ICON_120, icon->data, icon->size);
-	if (ret != CARLINKIT_OK)
+	if (ret != CARLINKIT_OK) {
 		log_warn("failed to send icon 120x120");
+		sent = false;
+	}
 
 	ret = send_config_file(ctx, FILENAME_ICON_180, icon->data, icon->size);
-	if (ret != CARLINKIT_OK)
+	if (ret != CARLINKIT_OK) {
 		log_warn("failed to send icon 180x180");
+		sent = false;
+	}
 
 	ret = send_config_file(ctx, FILENAME_ICON_256, icon->data, icon->size);
-	if (ret != CARLINKIT_OK)
+	if (ret != CARLINKIT_OK) {
 		log_warn("failed to send icon 256x256");
+		sent = false;
+	}
 
 	/*
 	 * Build and send airplay.conf.
@@ -318,10 +325,13 @@ static int send_oem_icon(struct carlinkit_ctx *ctx)
 
 	ret = send_config_file(ctx, FILENAME_AIRPLAY_CONF, conf,
 			       strlen(conf) + 1);
-	if (ret != CARLINKIT_OK)
+	if (ret != CARLINKIT_OK) {
 		log_warn("failed to send airplay.conf");
+		sent = false;
+	}
 
-	log_info("OEM icon sent");
+	if (sent)
+		log_info("OEM icon sent");
 
 	return CARLINKIT_OK;
 }
