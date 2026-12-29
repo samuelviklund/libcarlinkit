@@ -706,17 +706,33 @@ static int process_media(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 /*
  * Record whether the dongle has a wireless connection attempt open.  The
- * payload of the messages that open one is the phone's Bluetooth address.
+ * phone's address in these messages is left out of the log.
  */
-static void set_phone_connecting(struct carlinkit_ctx *ctx, bool connecting,
-				 const uint8_t *payload, uint32_t len)
+static void set_phone_connecting(struct carlinkit_ctx *ctx, bool connecting)
 {
-	log_debug("Bluetooth: %s %.*s", connecting ? "connecting" : "ended",
-		  (int)MIN(len, 17), len ? (const char *)payload : "");
+	log_debug("Bluetooth: %s",
+		  connecting ? "phone connecting" : "attempt ended");
 
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_connecting = connecting;
 	pthread_mutex_unlock(&ctx->state_lock);
+}
+
+/*
+ * Log how many phones the dongle is paired with: one per line, as an address
+ * and a name, which are left out of the log
+ */
+static void log_paired_devices(const uint8_t *payload, uint32_t len)
+{
+	uint32_t count = 0;
+	uint32_t i;
+
+	for (i = 0; i < len; i++) {
+		if (payload[i] == '\n')
+			count++;
+	}
+
+	log_debug("paired devices: %u", count);
 }
 
 /*
@@ -985,11 +1001,15 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 
 	case CARLINKIT_WIRE_BT_CONNECTING:
 	case CARLINKIT_WIRE_BT_LINKED:
-		set_phone_connecting(ctx, true, payload, len);
+		set_phone_connecting(ctx, true);
 		break;
 
 	case CARLINKIT_WIRE_BT_ENDED:
-		set_phone_connecting(ctx, false, payload, len);
+		set_phone_connecting(ctx, false);
+		break;
+
+	case CARLINKIT_WIRE_BT_PAIRED_LIST:
+		log_paired_devices(payload, len);
 		break;
 
 	default:

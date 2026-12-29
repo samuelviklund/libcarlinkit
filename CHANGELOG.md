@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.13.1
+
+### Bug Fixes
+
+- Fix `carlinkit_start()` waiting up to 30 seconds longer for a phone after an earlier start on the same context was stopped while a phone was connecting wirelessly
+- Fix a signed integer overflow in the wait for a phone when `phone_ready_ms` is close to `INT_MAX` and a phone is connecting wirelessly
+
+### Improvements
+
+- The debug log no longer shows the Bluetooth addresses of phones or the dongle's list of paired phones, only how many are paired
+
+### Documentation
+
+- README: logs can hold names and addresses, so check one before sharing it
+
 ## 0.13.0
 
 ### New Features

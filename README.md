@@ -302,6 +302,10 @@ void my_log(enum carlinkit_log_level level, const char *func,
 carlinkit_set_log_callback(my_log, NULL);
 ```
 
+The log names the dongle's Bluetooth and WiFi, and at debug level it shows the
+payload of messages the library does not know, which can hold the names and
+addresses of phones. Check a log before sharing it.
+
 ### Touch Events
 
 ```c

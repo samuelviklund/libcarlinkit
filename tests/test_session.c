@@ -5,7 +5,9 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#include <limits.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -274,6 +276,57 @@ static void test_start_resets_after_failed_attempt(void)
 
 	ASSERT_EQ(start_result, CARLINKIT_OK);
 	ASSERT_EQ(fake_usb_open_count(), opens + 2);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* An attempt left open by a start that was stopped does not count later */
+static void test_restart_after_stopped_attempt(void)
+{
+	struct carlinkit_ctx *ctx;
+	struct timespec begin;
+	struct timespec end;
+	pthread_t thread;
+
+	TEST(restart_after_stopped_attempt);
+	ctx = connect_ctx_retries(300, 0);
+	ASSERT_NOT_NULL(ctx);
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(100000);
+	queue_message(CARLINKIT_WIRE_BT_CONNECTING, "AA:BB:CC:DD:EE:FF", 17);
+	usleep(600000);
+	carlinkit_stop(ctx);
+	pthread_join(thread, NULL);
+	ASSERT_EQ(start_result, CARLINKIT_ERR_INTERRUPTED);
+
+	clock_gettime(CLOCK_MONOTONIC, &begin);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	ASSERT_TRUE(end.tv_sec - begin.tv_sec < 3);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* The longest wait can still be extended, and cancelled */
+static void test_longest_wait_extended(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+
+	TEST(longest_wait_extended);
+	ctx = connect_ctx(INT_MAX);
+	ASSERT_NOT_NULL(ctx);
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(100000);
+	queue_message(CARLINKIT_WIRE_BT_CONNECTING, "AA:BB:CC:DD:EE:FF", 17);
+	usleep(300000);
+	carlinkit_stop(ctx);
+	pthread_join(thread, NULL);
+	ASSERT_EQ(start_result, CARLINKIT_ERR_INTERRUPTED);
 
 	free_ctx(ctx);
 	PASS();
@@ -650,6 +703,8 @@ void test_session(void)
 	test_start_one_retry();
 	test_start_waits_for_connecting_phone();
 	test_start_resets_after_failed_attempt();
+	test_restart_after_stopped_attempt();
+	test_longest_wait_extended();
 	test_disconnect_cancels_wait();
 	test_disconnect_cancels_retry();
 	test_disconnect_cancels_connect();

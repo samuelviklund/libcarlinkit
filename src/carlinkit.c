@@ -780,6 +780,11 @@ static void stop_streaming(struct carlinkit_ctx *ctx)
 {
 	stop_threads(ctx);
 
+	/* An attempt seen in this session says nothing about the next one */
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->phone_connecting = false;
+	pthread_mutex_unlock(&ctx->state_lock);
+
 	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_STREAMING)
 		carlinkit_set_state(ctx, CARLINKIT_STATE_CONNECTED);
 
@@ -967,8 +972,8 @@ static int start_streaming(struct carlinkit_ctx *ctx)
  */
 static bool wait_for_phone(struct carlinkit_ctx *ctx, int timeout_ms)
 {
-	int elapsed_ms = 0;
-	int limit_ms;
+	int64_t elapsed_ms = 0;
+	int64_t limit_ms;
 	bool plugged;
 	bool connecting;
 	bool extended = false;

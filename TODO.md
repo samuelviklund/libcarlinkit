@@ -86,7 +86,8 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       list (address and name per line), 0x23 the address of the phone being
       tried, 0x24 the address of the phone that connected, 0x25 the end of
       an attempt, 0x26 unknown (empty, during init). Decide whether to
-      report the list and the addresses to the application.
+      report the list and the addresses to the application. Test with two
+      paired phones in range first, to see how the dongle chooses.
 
 ---
 

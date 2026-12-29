@@ -1175,6 +1175,19 @@ static void test_dispatch_unknown_type_logged(void)
 	carlinkit_process_message(ctx, &hdr, payload);
 	ASSERT_EQ(strlen(strstr(logged, "data=") + 5), 2 * 128);
 
+	/* Neither the list of paired phones nor an address is logged */
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_BT_PAIRED_LIST);
+	carlinkit_set_length(&hdr, 22);
+	carlinkit_process_message(ctx, &hdr,
+				  (const uint8_t *)"AA:BB:CC:DD:EE:FFName\n");
+	ASSERT_STR_EQ(logged, "paired devices: 1");
+
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_BT_CONNECTING);
+	carlinkit_set_length(&hdr, 17);
+	carlinkit_process_message(ctx, &hdr,
+				  (const uint8_t *)"AA:BB:CC:DD:EE:FF");
+	ASSERT_STR_EQ(logged, "Bluetooth: phone connecting");
+
 	carlinkit_set_log_level(level);
 	carlinkit_set_log_callback(NULL, NULL);
 	free_test_ctx(ctx);
