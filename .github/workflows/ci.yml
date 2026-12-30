@@ -70,8 +70,12 @@ jobs:
         run: cmake --build build --target fuzz_process fuzz_json
       # A short run: it keeps the harnesses building and finds shallow bugs.
       # Longer runs are done by hand, see the README.
+      # What the run finds goes to the first directory; the second holds the
+      # examples it starts from and is only read.
       - name: Fuzz message processing
-        run: ./build/tests/fuzz/fuzz_process -max_total_time=60 -print_final_stats=1
+        run: |
+          mkdir corpus_process
+          ./build/tests/fuzz/fuzz_process -max_total_time=60 -print_final_stats=1 corpus_process tests/fuzz/corpus/process
       - name: Fuzz JSON
         run: ./build/tests/fuzz/fuzz_json -max_total_time=60 -print_final_stats=1
       - name: Upload crashing inputs

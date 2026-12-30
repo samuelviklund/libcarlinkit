@@ -40,6 +40,15 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] libFuzzer harnesses over `carlinkit_process_message` and `json_get_*`
       in `tests/fuzz`, run under ASan and UBSan.
 - [x] Run the fuzzers in CI, for a minute each.
+- [x] Start the message fuzzer from examples: `tests/fuzz/corpus/process`
+      has one made-up input for each kind of message. Three runs of 20 s
+      with and without them reached 356, 361 and 360 coverage points against
+      341, 354 and 361. The same for the JSON fuzzer made no difference, so
+      it has none.
+- [ ] Replay recorded sessions in the tests: record what the dongle and the
+      library send in a real session, with identifiers and media removed,
+      feed what the dongle sent through the fake USB, and check the
+      callbacks and what the library writes.
 - [ ] Fuzz the reader's framing and resync through the fake USB.
 - [ ] ARM CI job, ideally 32-bit, or a test run on the Raspberry Pi.
 - [ ] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and
@@ -74,6 +83,10 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       through `on_audio_volume`. Seen on hardware: media to 0.2 over 0.5 s
       before a navigation prompt, back to 1.0 after it.
 - [ ] Test the microphone in a phone call.
+- [ ] `carlinkit_send_multitouch()` accepts a finger going down or lifting
+      in the same message as others that move, which the header says not to
+      send. Test what the dongle does with such a message, and refuse it if
+      it is ignored.
 - [x] Message 0x14 goes from the host to the dongle and the tested dongle was
       not seen to send it, so the library no longer reports it as the
       manufacturer.

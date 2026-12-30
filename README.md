@@ -82,9 +82,11 @@ CC=clang cmake -B build-fuzz -DCARLINKIT_FUZZ=ON -DCARLINKIT_SANITIZE=address,un
 cmake --build build-fuzz
 cd build-fuzz
 mkdir -p corpus_process corpus_json
-./tests/fuzz/fuzz_process -max_total_time=1200 -jobs=$(nproc) -workers=$(nproc) corpus_process
+./tests/fuzz/fuzz_process -max_total_time=1200 -jobs=$(nproc) -workers=$(nproc) corpus_process ../tests/fuzz/corpus/process
 ./tests/fuzz/fuzz_json -max_total_time=300 -jobs=$(nproc) -workers=$(nproc) corpus_json
 ```
+
+`tests/fuzz/corpus/process` holds one made-up example of each kind of message for the run to start from. What a run finds goes to `corpus_process`.
 
 Each worker writes its output to `fuzz-N.log`. After a run, this prints nothing
 if no problem was found:

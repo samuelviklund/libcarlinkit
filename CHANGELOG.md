@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Tests
+
+- The message fuzzer starts from an example of each kind of message, in `tests/fuzz/corpus/process`, in CI as well
+
 ## 0.16.0
 
 ### Breaking Changes

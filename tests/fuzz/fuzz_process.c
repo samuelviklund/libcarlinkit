@@ -5,7 +5,8 @@
  * The input is a mode byte, where bit 0 selects callbacks instead of the
  * queue, followed by messages: a type byte, a little-endian 16-bit length and
  * the payload.  Each payload is copied to a buffer of its own size, so
- * AddressSanitizer reports any read past its end.
+ * AddressSanitizer reports any read past its end.  corpus/process has an
+ * example of each kind of message in this form, with made-up contents.
  */
 
 #include <stdlib.h>
