@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(libcarlinkit
-    VERSION 0.17.4
+    VERSION 0.17.5
     DESCRIPTION "Carlinkit dongle communication library"
     LANGUAGES C
 )
@@ -195,6 +195,8 @@ if(BUILD_TESTS OR CARLINKIT_FUZZ)
         Threads::Threads
     )
     target_compile_definitions(carlinkit_testlib PRIVATE _GNU_SOURCE CARLINKIT_BUILD)
+    # The tests connect some fifty times, and each time wait for this
+    target_compile_definitions(carlinkit_testlib PUBLIC CARLINKIT_RESET_SETTLE_MS=100)
 endif()
 if(BUILD_TESTS)
     enable_testing()

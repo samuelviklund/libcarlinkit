@@ -88,12 +88,13 @@ On Raspberry Pi OS the desktop turns a touchscreen into a mouse, so only one fin
 CC=clang cmake -B build-fuzz -DCARLINKIT_FUZZ=ON -DCARLINKIT_SANITIZE=address,undefined
 cmake --build build-fuzz
 cd build-fuzz
-mkdir -p corpus_process corpus_json
+mkdir -p corpus_process corpus_framing corpus_json
 ./tests/fuzz/fuzz_process -max_total_time=1200 -jobs=$(nproc) -workers=$(nproc) corpus_process ../tests/fuzz/corpus/process
+./tests/fuzz/fuzz_framing -max_total_time=600 -jobs=$(nproc) -workers=$(nproc) corpus_framing ../tests/fuzz/corpus/framing
 ./tests/fuzz/fuzz_json -max_total_time=300 -jobs=$(nproc) -workers=$(nproc) corpus_json
 ```
 
-`tests/fuzz/corpus/process` holds one made-up example of each kind of message for the run to start from. What a run finds goes to `corpus_process`.
+`fuzz_process` gives the library single messages, and `fuzz_framing` gives its reader the raw transfers that messages arrive in, whole, split or damaged. `tests/fuzz/corpus` holds made-up examples of each for the runs to start from. What a run finds goes to `corpus_process` and `corpus_framing`.
 
 Each worker writes its output to `fuzz-N.log`. After a run, this prints nothing
 if no problem was found:

@@ -57,16 +57,19 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] `carlinkit_record` also writes what the application was told, and
       the replay compares that in order, so a volume change that is lost or
       two audio commands that change places are noticed.
-- [ ] Fuzz the reader's framing and resync through the fake USB.
+- [x] Fuzz the reader's framing and resync: `tests/fuzz/fuzz_framing.c` runs
+      the reader's own loop over transfers taken from the input.
 - [ ] ARM CI job, ideally 32-bit, or a test run on the Raspberry Pi.
-- [ ] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and
+- [x] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and
       `MEDIA` messages (video and audio are covered).
 - [x] Check the bytes that `carlinkit_send_touch` writes; `test_touch.c`
       only tests `normalize_coord`.
 - [ ] Replace the tautological `json_get_string_no_closing_quote` test in
       `test_json.c`, which asserts nothing.
 - [ ] Threaded producer/consumer test on the queue.
-- [ ] `lifecycle_tests` takes 36 s; shorten the timeouts it waits for.
+- [~] `lifecycle_tests` took 54 s and takes 32 s since the tests build the
+      library with a shorter wait after the reset. What is left is spread
+      over tests that wait out a timeout of their own.
 
 ### Documentation
 

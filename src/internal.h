@@ -30,6 +30,14 @@
 #define CARLINKIT_PHONE_CONNECTING_MS 30000
 
 /*
+ * How long the dongle is left alone after it has come back from a reset.  The
+ * tests build the library with a shorter wait.
+ */
+#ifndef CARLINKIT_RESET_SETTLE_MS
+#define CARLINKIT_RESET_SETTLE_MS 500
+#endif
+
+/*
  * Configuration limits
  */
 #define CARLINKIT_MIN_WIDTH  320

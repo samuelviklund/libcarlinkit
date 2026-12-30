@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.5
+
+### Tests
+
+- A third fuzzer, `fuzz_framing`, runs the reader's own loop over made-up USB transfers: messages whole, split across transfers, damaged, or with a length that is too large. It runs in CI for a minute like the others
+- Messages for a phone, a command and media information that are cut short, and media information that is not terminated or of an unknown kind, are checked not to reach the application
+- The lifecycle tests take 32 s where they took 54 s: for the tests the library is built with a wait of 100 ms after the reset of the dongle, where it waits 500 ms
+
 ## 0.17.4
 
 ### Examples

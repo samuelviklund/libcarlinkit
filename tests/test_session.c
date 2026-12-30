@@ -395,7 +395,8 @@ static void test_disconnect_cancels_connect(void)
 			break;
 		usleep(10000);
 	}
-	usleep(250000);
+	/* Half way through the wait after the reset */
+	usleep(CARLINKIT_RESET_SETTLE_MS * 500);
 	ASSERT_EQ(carlinkit_disconnect(ctx), CARLINKIT_OK);
 	pthread_join(thread, NULL);
 

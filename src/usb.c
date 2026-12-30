@@ -135,8 +135,7 @@ static libusb_device *find_device(void)
 /*
  * Retry interval when waiting for device to appear (milliseconds)
  */
-#define FIND_RETRY_INTERVAL_MS	 100
-#define USB_POST_RESET_SETTLE_MS 500
+#define FIND_RETRY_INTERVAL_MS 100
 
 /*
  * Reset the device behind handle, which is closed, and open it again.
@@ -183,8 +182,8 @@ static int reset_and_reopen(struct carlinkit_usb *usb,
 		if (!dev)
 			continue;
 
-		usleep(USB_POST_RESET_SETTLE_MS * 1000);
-		elapsed_ms += USB_POST_RESET_SETTLE_MS;
+		usleep(CARLINKIT_RESET_SETTLE_MS * 1000);
+		elapsed_ms += CARLINKIT_RESET_SETTLE_MS;
 		ret = libusb_open(dev, &handle);
 		libusb_unref_device(dev);
 	}

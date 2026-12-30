@@ -1115,6 +1115,75 @@ static void test_dispatch_album_cover(void)
 	PASS();
 }
 
+/*
+ * Messages cut short, or with a payload that is not what its type promises:
+ * none may reach the application, and the short ones count as an error
+ */
+static void test_dispatch_malformed(void)
+{
+	static const uint8_t unterminated[] = {
+		1,   0,	  0,   0,   '{', '"', 'M', 'e', 'd', 'i', 'a', 'S', 'o',
+		'n', 'g', 'N', 'a', 'm', 'e', '"', ':', '"', 'x', '"', '}'
+	};
+	static const uint8_t json_missing[] = { 1, 0, 0, 0 };
+	static const uint8_t cover_empty[] = { 3, 0, 0, 0 };
+	static const uint8_t subtype_unknown[] = { 9, 0, 0, 0, 1, 2, 3 };
+	static const uint8_t three[] = { 3, 0, 0 };
+	static const struct {
+		uint32_t type;
+		const uint8_t *payload;
+		uint32_t len;
+		int expect;
+	} cases[] = {
+		{ CARLINKIT_WIRE_PLUGGED, NULL, 0, CARLINKIT_ERR_PROTOCOL },
+		{ CARLINKIT_WIRE_PLUGGED, three, 3, CARLINKIT_ERR_PROTOCOL },
+		{ CARLINKIT_WIRE_COMMAND, NULL, 0, CARLINKIT_ERR_PROTOCOL },
+		{ CARLINKIT_WIRE_COMMAND, three, 3, CARLINKIT_ERR_PROTOCOL },
+		{ CARLINKIT_WIRE_MEDIA, NULL, 0, CARLINKIT_ERR_PROTOCOL },
+		{ CARLINKIT_WIRE_MEDIA, three, 3, CARLINKIT_ERR_PROTOCOL },
+		{ CARLINKIT_WIRE_MEDIA, json_missing, sizeof(json_missing),
+		  CARLINKIT_OK },
+		{ CARLINKIT_WIRE_MEDIA, unterminated, sizeof(unterminated),
+		  CARLINKIT_OK },
+		{ CARLINKIT_WIRE_MEDIA, cover_empty, sizeof(cover_empty),
+		  CARLINKIT_OK },
+		{ CARLINKIT_WIRE_MEDIA, subtype_unknown,
+		  sizeof(subtype_unknown), CARLINKIT_OK },
+	};
+	struct carlinkit_ctx *ctx;
+	struct carlinkit_header hdr;
+	struct carlinkit_msg msg;
+	uint8_t *copy;
+	size_t i;
+
+	TEST(dispatch_malformed);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+		carlinkit_set_type(&hdr, cases[i].type);
+		carlinkit_set_length(&hdr, cases[i].len);
+
+		/* A buffer of exactly the length, so that the sanitizer
+		 * build reports a read past it */
+		copy = cases[i].len ? malloc(cases[i].len) : NULL;
+		if (copy)
+			memcpy(copy, cases[i].payload, cases[i].len);
+		ASSERT_EQ(carlinkit_process_message(ctx, &hdr, copy),
+			  cases[i].expect);
+		free(copy);
+
+		ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0),
+			  CARLINKIT_ERR_TIMEOUT);
+		ASSERT_EQ(ctx->phone_type, CARLINKIT_PHONE_NONE);
+		ASSERT_NULL(ctx->media.title);
+	}
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 static void test_dispatch_unknown_type(void)
 {
 	struct carlinkit_ctx *ctx;
@@ -1526,6 +1595,7 @@ void test_process(void)
 	test_media_reset_on_unplug();
 	test_dispatch_dongle_info();
 	test_dispatch_album_cover();
+	test_dispatch_malformed();
 	test_dispatch_unknown_type();
 	test_dispatch_unknown_type_logged();
 
