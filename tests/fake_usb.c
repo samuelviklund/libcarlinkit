@@ -87,6 +87,57 @@ static struct libusb_config_descriptor config_desc = {
 	.interface = &interface,
 };
 
+static const struct libusb_endpoint_descriptor endpoint_in[] = {
+	{ .bEndpointAddress = 0x81, .bmAttributes = LIBUSB_TRANSFER_TYPE_BULK },
+};
+static const struct libusb_endpoint_descriptor endpoint_out[] = {
+	{ .bEndpointAddress = 0x01, .bmAttributes = LIBUSB_TRANSFER_TYPE_BULK },
+};
+static const struct libusb_endpoint_descriptor endpoints_later[] = {
+	{ .bEndpointAddress = 0x82, .bmAttributes = LIBUSB_TRANSFER_TYPE_BULK },
+	{ .bEndpointAddress = 0x02, .bmAttributes = LIBUSB_TRANSFER_TYPE_BULK },
+};
+static const struct libusb_interface_descriptor altsetting_in = {
+	.bNumEndpoints = 1,
+	.endpoint = endpoint_in,
+};
+static const struct libusb_interface_descriptor altsetting_out = {
+	.bInterfaceNumber = 1,
+	.bNumEndpoints = 1,
+	.endpoint = endpoint_out,
+};
+static const struct libusb_interface_descriptor altsetting_later = {
+	.bInterfaceNumber = 1,
+	.bNumEndpoints = 2,
+	.endpoint = endpoints_later,
+};
+static const struct libusb_interface interfaces_split[] = {
+	{ .altsetting = &altsetting_in, .num_altsetting = 1 },
+	{ .altsetting = &altsetting_out, .num_altsetting = 1 },
+};
+static const struct libusb_interface interfaces_later[] = {
+	{ .altsetting = &altsetting_in, .num_altsetting = 1 },
+	{ .altsetting = &altsetting_later, .num_altsetting = 1 },
+};
+
+void fake_usb_set_interfaces(enum fake_usb_interfaces interfaces)
+{
+	switch (interfaces) {
+	case FAKE_USB_ONE_INTERFACE:
+		config_desc.bNumInterfaces = 1;
+		config_desc.interface = &interface;
+		break;
+	case FAKE_USB_SPLIT_ENDPOINTS:
+		config_desc.bNumInterfaces = 2;
+		config_desc.interface = interfaces_split;
+		break;
+	case FAKE_USB_LATER_INTERFACE:
+		config_desc.bNumInterfaces = 2;
+		config_desc.interface = interfaces_later;
+		break;
+	}
+}
+
 void fake_usb_unplug(void)
 {
 	atomic_store(&unplugged, true);

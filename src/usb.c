@@ -48,8 +48,11 @@ static int find_endpoints(struct carlinkit_usb *usb, libusb_device *dev)
 	usb->ep_out = 0;
 	usb->interface = -1;
 
-	/* Find bulk endpoints */
+	/* The first interface with a bulk endpoint in each direction */
 	for (i = 0; i < config->bNumInterfaces; i++) {
+		uint8_t ep_in = 0;
+		uint8_t ep_out = 0;
+
 		iface = &config->interface[i];
 		if (iface->num_altsetting < 1)
 			continue;
@@ -64,15 +67,17 @@ static int find_endpoints(struct carlinkit_usb *usb, libusb_device *dev)
 				continue;
 
 			if (ep->bEndpointAddress & LIBUSB_ENDPOINT_IN) {
-				if (!usb->ep_in)
-					usb->ep_in = ep->bEndpointAddress;
+				if (!ep_in)
+					ep_in = ep->bEndpointAddress;
 			} else {
-				if (!usb->ep_out)
-					usb->ep_out = ep->bEndpointAddress;
+				if (!ep_out)
+					ep_out = ep->bEndpointAddress;
 			}
 		}
 
-		if (usb->ep_in && usb->ep_out) {
+		if (ep_in && ep_out) {
+			usb->ep_in = ep_in;
+			usb->ep_out = ep_out;
 			usb->interface = iface_desc->bInterfaceNumber;
 			break;
 		}

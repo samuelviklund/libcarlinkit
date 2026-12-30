@@ -839,6 +839,39 @@ static void test_names_sent(void)
 	PASS();
 }
 
+/* Both bulk endpoints must come from the same interface */
+static void test_endpoint_interfaces(void)
+{
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+	int split, later, interface;
+	uint8_t ep_in, ep_out;
+
+	TEST(endpoints_from_one_interface);
+	carlinkit_config_init(&config);
+	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	ctx = carlinkit_ctx_new(&config);
+	ASSERT_NOT_NULL(ctx);
+
+	fake_usb_set_interfaces(FAKE_USB_SPLIT_ENDPOINTS);
+	split = carlinkit_connect(ctx);
+	fake_usb_set_interfaces(FAKE_USB_LATER_INTERFACE);
+	later = carlinkit_connect(ctx);
+	interface = ctx->usb.interface;
+	ep_in = ctx->usb.ep_in;
+	ep_out = ctx->usb.ep_out;
+	fake_usb_set_interfaces(FAKE_USB_ONE_INTERFACE);
+
+	ASSERT_EQ(split, CARLINKIT_ERR_USB);
+	ASSERT_EQ(later, CARLINKIT_OK);
+	ASSERT_EQ(interface, 1);
+	ASSERT_EQ(ep_in, 0x82);
+	ASSERT_EQ(ep_out, 0x02);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 void test_session(void)
 {
 	test_start_phone_connects();
@@ -865,4 +898,5 @@ void test_session(void)
 	test_input_and_stats();
 	test_input_bytes();
 	test_names_sent();
+	test_endpoint_interfaces();
 }

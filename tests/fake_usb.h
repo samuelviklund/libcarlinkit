@@ -43,6 +43,15 @@ size_t fake_usb_last_write(void *data, size_t size);
  */
 size_t fake_usb_find_write(uint32_t type, void *data, size_t size);
 
+/* What the device's interfaces look like; the first is the default */
+enum fake_usb_interfaces {
+	FAKE_USB_ONE_INTERFACE,	  /* interface 0 with both bulk endpoints */
+	FAKE_USB_SPLIT_ENDPOINTS, /* IN on interface 0, OUT on interface 1 */
+	FAKE_USB_LATER_INTERFACE, /* IN on interface 0, both on interface 1 */
+};
+
+void fake_usb_set_interfaces(enum fake_usb_interfaces interfaces);
+
 /* Number of times the device was opened */
 int fake_usb_open_count(void);
 

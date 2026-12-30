@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.1
+
+### Bug Fixes
+
+- Take both bulk endpoints from the same USB interface. With IN on one interface and OUT on another, `carlinkit_connect()` succeeded with an endpoint of an interface it had not claimed
+
+### Documentation
+
+- `docs/protocol.md` describes the messages the library sends and receives, with a note for each on whether it was tested on hardware, matches the dongle's own application or comes from another host
+
 ## 0.15.0
 
 ### New Features

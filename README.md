@@ -490,6 +490,10 @@ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="1314", ATTR{idProduct}=="152*", MODE="0
 sudo udevadm control --reload-rules
 ```
 
+## Protocol
+
+[docs/protocol.md](docs/protocol.md) describes what the library sends and receives, and how much of it was seen working on hardware.
+
 ## Tested with
 
 | Dongle | USB ID | Firmware | Phone | Connection |
