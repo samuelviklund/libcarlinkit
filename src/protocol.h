@@ -100,9 +100,7 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_WIRE_VIDEO		 0x06
 #define CARLINKIT_WIRE_AUDIO		 0x07
 #define CARLINKIT_WIRE_COMMAND		 0x08
-#define CARLINKIT_WIRE_KEY		 0x09
 #define CARLINKIT_WIRE_BT_ADDR		 0x0A
-#define CARLINKIT_WIRE_MIC_DATA		 0x0C
 #define CARLINKIT_WIRE_BT_DEVICE_NAME	 0x0D
 #define CARLINKIT_WIRE_WIFI_DEVICE_NAME	 0x0E
 #define CARLINKIT_WIRE_DISCONNECT_PHONE	 0x0F
@@ -136,14 +134,6 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_CMD_AUDIO_TRANSFER_OFF  23
 #define CARLINKIT_CMD_WIFI_24G		  24
 #define CARLINKIT_CMD_WIFI_5G		  25
-#define CARLINKIT_CMD_LEFT		  100
-#define CARLINKIT_CMD_RIGHT		  101
-#define CARLINKIT_CMD_SELECT_DOWN	  104
-#define CARLINKIT_CMD_SELECT_UP		  105
-#define CARLINKIT_CMD_UP		  113
-#define CARLINKIT_CMD_DOWN		  114
-#define CARLINKIT_CMD_ACCEPT_PHONE	  300
-#define CARLINKIT_CMD_REJECT_PHONE	  301
 #define CARLINKIT_CMD_REQUEST_VIDEO_FOCUS 500
 #define CARLINKIT_CMD_RELEASE_VIDEO_FOCUS 501
 #define CARLINKIT_CMD_WIFI_ENABLE	  1000
@@ -214,20 +204,19 @@ struct carlinkit_touch_payload {
 } __attribute__((packed));
 
 /*
- * Multi-touch header
+ * Multi-touch: the payload is one point after another, with no count
  */
-struct carlinkit_multitouch_header {
-	uint32_t count;
-} __attribute__((packed));
+#define CARLINKIT_MULTITOUCH_MAX_POINTS 5
 
-/*
- * Multi-touch point
- */
+#define CARLINKIT_MULTITOUCH_UP	  0
+#define CARLINKIT_MULTITOUCH_DOWN 1
+#define CARLINKIT_MULTITOUCH_MOVE 2
+
 struct carlinkit_multitouch_point {
-	uint32_t id;
+	uint32_t x; /* float, 0.0 to 1.0 of the display width */
+	uint32_t y; /* float, 0.0 to 1.0 of the display height */
 	uint32_t action;
-	uint32_t x;
-	uint32_t y;
+	uint32_t id;
 } __attribute__((packed));
 
 #endif /* CARLINKIT_PROTOCOL_H */

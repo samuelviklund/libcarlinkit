@@ -50,7 +50,6 @@ static void test_touch_multitouch_layout(void)
 {
 	TEST(multitouch_payload_layout);
 	/* Verify packed struct sizes match wire format */
-	ASSERT_EQ(sizeof(struct carlinkit_multitouch_header), 4);
 	ASSERT_EQ(sizeof(struct carlinkit_multitouch_point), 16);
 	PASS();
 }

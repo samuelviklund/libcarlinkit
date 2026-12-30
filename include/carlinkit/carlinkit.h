@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 13
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_MINOR 14
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -70,21 +70,31 @@ enum carlinkit_disconnect_reason {
 };
 
 /*
- * Command values.  The first group is sent with carlinkit_send_command().
- * The second is reported by the dongle through on_command while a phone
- * connects wirelessly; a dongle may leave steps out.
+ * Command values.  The first group is sent with carlinkit_send_command(),
+ * which is also how hardware keys reach the phone.  The second is reported by
+ * the dongle through on_command while a phone connects wirelessly; a dongle
+ * may leave steps out.
  */
 enum carlinkit_command {
 	CARLINKIT_CMD_SIRI = 5,
+	CARLINKIT_CMD_SIRI_RELEASE = 6,
 	CARLINKIT_CMD_MIC = 7,
 	CARLINKIT_CMD_FRAME = 12,
+	CARLINKIT_CMD_LEFT = 100,
+	CARLINKIT_CMD_RIGHT = 101,
+	CARLINKIT_CMD_UP = 102,
+	CARLINKIT_CMD_DOWN = 103,
+	CARLINKIT_CMD_SELECT_DOWN = 104,
+	CARLINKIT_CMD_SELECT_UP = 105,
+	CARLINKIT_CMD_BACK = 106,
 	CARLINKIT_CMD_HOME = 200,
 	CARLINKIT_CMD_PLAY = 201,
 	CARLINKIT_CMD_PAUSE = 202,
 	CARLINKIT_CMD_PLAY_PAUSE = 203,
 	CARLINKIT_CMD_NEXT = 204,
 	CARLINKIT_CMD_PREV = 205,
-	CARLINKIT_CMD_BACK = 106,
+	CARLINKIT_CMD_ACCEPT_PHONE = 300,
+	CARLINKIT_CMD_REJECT_PHONE = 301,
 
 	CARLINKIT_CMD_SCANNING_DEVICE = 1003,
 	CARLINKIT_CMD_DEVICE_FOUND = 1004,
@@ -132,32 +142,6 @@ enum carlinkit_touch_action {
 	CARLINKIT_TOUCH_DOWN = 14,
 	CARLINKIT_TOUCH_MOVE = 15,
 	CARLINKIT_TOUCH_UP = 16,
-};
-
-/*
- * Hardware key codes
- */
-enum carlinkit_key {
-	CARLINKIT_KEY_HOME = 0x01,
-	CARLINKIT_KEY_PHONE = 0x02,
-	CARLINKIT_KEY_PLAY_PAUSE = 0x03,
-	CARLINKIT_KEY_NEXT = 0x04,
-	CARLINKIT_KEY_PREV = 0x05,
-	CARLINKIT_KEY_VOLUME_UP = 0x06,
-	CARLINKIT_KEY_VOLUME_DOWN = 0x07,
-	CARLINKIT_KEY_SIRI = 0x08,
-	CARLINKIT_KEY_LEFT = 0x09,
-	CARLINKIT_KEY_RIGHT = 0x0A,
-	CARLINKIT_KEY_SELECT = 0x0B,
-	CARLINKIT_KEY_BACK = 0x0C,
-};
-
-/*
- * Key action types
- */
-enum carlinkit_key_action {
-	CARLINKIT_KEY_PRESS = 0,
-	CARLINKIT_KEY_RELEASE = 1,
 };
 
 /*
@@ -575,14 +559,14 @@ CARLINKIT_API int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x,
 				       uint32_t y,
 				       enum carlinkit_touch_action action);
 
+/*
+ * A finger that goes down or lifts is sent alone.  A move sends every finger
+ * that is down, at most 5.
+ */
 CARLINKIT_API int
 carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 			  const struct carlinkit_touch_point *points,
 			  size_t count);
-
-CARLINKIT_API int carlinkit_send_key(struct carlinkit_ctx *ctx,
-				     enum carlinkit_key key,
-				     enum carlinkit_key_action action);
 
 CARLINKIT_API int carlinkit_send_command(struct carlinkit_ctx *ctx,
 					 uint32_t command);

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.14.0
+
+### Behavior Changes
+
+- Remove `carlinkit_send_key()`, `enum carlinkit_key` and `enum carlinkit_key_action`. The function sent a message type that the dongle reads as a logo setting, so no key reached the phone. Send a key with `carlinkit_send_command()`; `enum carlinkit_command` gains `CARLINKIT_CMD_LEFT`, `RIGHT`, `UP`, `DOWN`, `SELECT_DOWN`, `SELECT_UP`, `SIRI_RELEASE`, `ACCEPT_PHONE` and `REJECT_PHONE`
+- `carlinkit_send_multitouch()` takes at most 5 points, down from 10
+
+### Bug Fixes
+
+- `carlinkit_send_audio()` sends microphone audio as an audio message. It sent a message type that the dongle reads as a Bluetooth PIN and ignores at any other length
+- `carlinkit_send_multitouch()` sends 16 bytes a point, with the position as a fraction of the display and no count before the points. The dongle drops a message of any other length. An action that is not a touch action returns `CARLINKIT_ERR_INVALID_PARAM`
+
+All three were tested on hardware: Siri through the microphone, the key commands, and a two-finger pinch, which zooms in Google Maps. Apple Maps turns the map on a twist but did not zoom on a pinch.
+
+### Examples
+
+- `carlinkit_player` sends the arrow keys, Enter, Escape, H and Space as key commands, a drag with Ctrl held as a two-finger pinch, and the fingers on a touchscreen as multi-touch
+
+### Tests
+
+- Check the bytes written for microphone audio, touch, multi-touch and a command
+
 ## 0.13.1
 
 ### Bug Fixes

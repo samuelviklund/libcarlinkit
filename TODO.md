@@ -44,7 +44,7 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [ ] ARM CI job, ideally 32-bit, or a test run on the Raspberry Pi.
 - [ ] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and
       `MEDIA` messages (video and audio are covered).
-- [ ] Check the bytes that `carlinkit_send_touch` writes; `test_touch.c`
+- [x] Check the bytes that `carlinkit_send_touch` writes; `test_touch.c`
       only tests `normalize_coord`.
 - [ ] Replace the tautological `json_get_string_no_closing_quote` test in
       `test_json.c`, which asserts nothing.
@@ -73,6 +73,7 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] Report the dongle's volume messages (ducking) to the application
       through `on_audio_volume`. Seen on hardware: media to 0.2 over 0.5 s
       before a navigation prompt, back to 1.0 after it.
+- [ ] Test the microphone in a phone call.
 - [ ] Test repeated reconnects, prolonged streaming and suspend/resume on
       physical dongles. Record dongle models, firmware, phone platforms and
       results, and publish them.

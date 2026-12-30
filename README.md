@@ -66,12 +66,14 @@ ctest --test-dir build --output-on-failure
 Built into `build/examples`:
 
 - `carlinkit_simple` - connect and print what the dongle reports
-- `carlinkit_player` - show the video, play the audio and send mouse input as touch. Only built when SDL3 and FFmpeg (libavcodec) are installed
+- `carlinkit_player` - show the video, play the audio, and send the mouse as touch, a drag with Ctrl held as a two-finger pinch, the fingers on a touchscreen as multi-touch, and the arrow keys, Enter, Escape, H and Space as key commands. Only built when SDL3 and FFmpeg (libavcodec) are installed
 - `carlinkit_dump` - write the video and audio to files
 - `carlinkit_dongle_info` - print the dongle's information
 - `carlinkit_reconnect_test` - repeat connect and disconnect
 
 `carlinkit_simple` and `carlinkit_player` take `-W` to turn on `config.wireless`, and `-?` lists their options.
+
+On Raspberry Pi OS the desktop turns a touchscreen into a mouse, so only one finger reaches `carlinkit_player`. For multi-touch, set `mouseEmulation="no"` for the touchscreen in `~/.config/labwc/rc.xml` and reload with `labwc --reconfigure`.
 
 ### Fuzzing
 
@@ -314,19 +316,30 @@ carlinkit_send_touch(ctx, x, y, CARLINKIT_TOUCH_DOWN);
 carlinkit_send_touch(ctx, x, y, CARLINKIT_TOUCH_MOVE);
 carlinkit_send_touch(ctx, x, y, CARLINKIT_TOUCH_UP);
 
-/* Multi-touch */
-struct carlinkit_touch_point points[] = {
-	{.id = 0, .x = 100, .y = 200, .action = CARLINKIT_TOUCH_DOWN},
-	{.id = 1, .x = 300, .y = 400, .action = CARLINKIT_TOUCH_DOWN},
+/* Multi-touch: a second finger goes down, then both move */
+struct carlinkit_touch_point second = {
+	.id = 1, .x = 300, .y = 400, .action = CARLINKIT_TOUCH_DOWN,
 };
-carlinkit_send_multitouch(ctx, points, 2);
+carlinkit_send_multitouch(ctx, &second, 1);
+
+struct carlinkit_touch_point both[] = {
+	{.id = 0, .x = 110, .y = 210, .action = CARLINKIT_TOUCH_MOVE},
+	{.id = 1, .x = 290, .y = 390, .action = CARLINKIT_TOUCH_MOVE},
+};
+carlinkit_send_multitouch(ctx, both, 2);
 ```
+
+A finger that goes down or lifts is sent in an event of its own, with `CARLINKIT_TOUCH_DOWN` or `CARLINKIT_TOUCH_UP`. A move lists every finger that is down, at most 5, all with `CARLINKIT_TOUCH_MOVE`. `examples/player.c` shows it.
 
 ### Hardware Keys
 
 ```c
-carlinkit_send_key(ctx, CARLINKIT_KEY_HOME, CARLINKIT_KEY_PRESS);
-carlinkit_send_key(ctx, CARLINKIT_KEY_HOME, CARLINKIT_KEY_RELEASE);
+/* A key is a command */
+carlinkit_send_command(ctx, CARLINKIT_CMD_HOME);
+
+/* The select key has a command for the press and one for the release */
+carlinkit_send_command(ctx, CARLINKIT_CMD_SELECT_DOWN);
+carlinkit_send_command(ctx, CARLINKIT_CMD_SELECT_UP);
 
 /* Request Siri */
 carlinkit_request_siri(ctx);
@@ -471,7 +484,7 @@ sudo udevadm control --reload-rules
 
 | Dongle | USB ID | Firmware | Phone | Connection |
 | --- | --- | --- | --- | --- |
-| CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wired |
+| CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wired, with Siri through the microphone, the key commands and a two-finger pinch |
 | CPC200-AutoKit (sold as CCPW) | 1314:1520 | 2023.10.11.1035CAY | iPhone 16 Pro | CarPlay, wireless (`config.wireless`), with a known phone and with pairing a new one |
 
 Not tested, though the library has code for them:

@@ -30,6 +30,12 @@ void fake_usb_break_next_write(void);
 /* Fail the next reads with a stalled endpoint, each until it is cleared */
 void fake_usb_stall_reads(int count);
 
+/*
+ * Copy up to size bytes of the last write to data.  Returns the length of
+ * that write.
+ */
+size_t fake_usb_last_write(void *data, size_t size);
+
 /* Number of times the device was opened */
 int fake_usb_open_count(void);
 

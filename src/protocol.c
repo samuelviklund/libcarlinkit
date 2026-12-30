@@ -494,70 +494,70 @@ int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x, uint32_t y,
 }
 
 /*
+ * Convert a display coordinate to the 0.0-1.0 range of a multi-touch point,
+ * as the little-endian bits of a float
+ */
+static uint32_t unit_coord(uint32_t coord, uint32_t display_dim)
+{
+	float unit = (float)coord / (float)display_dim;
+	uint32_t bits;
+
+	if (unit > 1.0f)
+		unit = 1.0f;
+
+	memcpy(&bits, &unit, sizeof(bits));
+
+	return htole32(bits);
+}
+
+static bool multitouch_action(enum carlinkit_touch_action action,
+			      uint32_t *wire)
+{
+	switch (action) {
+	case CARLINKIT_TOUCH_DOWN:
+		*wire = CARLINKIT_MULTITOUCH_DOWN;
+		return true;
+	case CARLINKIT_TOUCH_MOVE:
+		*wire = CARLINKIT_MULTITOUCH_MOVE;
+		return true;
+	case CARLINKIT_TOUCH_UP:
+		*wire = CARLINKIT_MULTITOUCH_UP;
+		return true;
+	}
+
+	return false;
+}
+
+/*
  * Send multi-touch event
  */
 int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 			      const struct carlinkit_touch_point *points,
 			      size_t count)
 {
-	struct carlinkit_multitouch_header *hdr;
-	struct carlinkit_multitouch_point *pts;
-	uint8_t *buf;
-	size_t buf_size;
+	struct carlinkit_multitouch_point pts[CARLINKIT_MULTITOUCH_MAX_POINTS];
+	uint32_t action;
 	size_t i;
-	int ret;
 
-	if (!ctx || !points || count == 0 || count > 10)
+	if (!ctx || !points || count == 0 ||
+	    count > CARLINKIT_MULTITOUCH_MAX_POINTS)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
 	if (carlinkit_get_state(ctx) < CARLINKIT_STATE_CONNECTED)
 		return CARLINKIT_ERR_NOT_CONNECTED;
 
-	buf_size = sizeof(*hdr) + count * sizeof(*pts);
-	buf = malloc(buf_size);
-	if (!buf)
-		return CARLINKIT_ERR_NOMEM;
-
-	hdr = (struct carlinkit_multitouch_header *)buf;
-	hdr->count = htole32(count);
-
-	pts = (struct carlinkit_multitouch_point *)(buf + sizeof(*hdr));
 	for (i = 0; i < count; i++) {
+		if (!multitouch_action(points[i].action, &action))
+			return CARLINKIT_ERR_INVALID_PARAM;
+
+		pts[i].x = unit_coord(points[i].x, ctx->config.display.width);
+		pts[i].y = unit_coord(points[i].y, ctx->config.display.height);
+		pts[i].action = htole32(action);
 		pts[i].id = htole32(points[i].id);
-		pts[i].action = htole32(points[i].action);
-		pts[i].x = htole32(normalize_coord(points[i].x,
-						   ctx->config.display.width));
-		pts[i].y = htole32(normalize_coord(points[i].y,
-						   ctx->config.display.height));
 	}
 
-	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_MULTITOUCH, buf,
-				     buf_size);
-
-	free(buf);
-
-	return ret;
-}
-
-/*
- * Send key event
- */
-int carlinkit_send_key(struct carlinkit_ctx *ctx, enum carlinkit_key key,
-		       enum carlinkit_key_action action)
-{
-	uint32_t payload[2];
-
-	if (!ctx)
-		return CARLINKIT_ERR_INVALID_PARAM;
-
-	if (carlinkit_get_state(ctx) < CARLINKIT_STATE_CONNECTED)
-		return CARLINKIT_ERR_NOT_CONNECTED;
-
-	payload[0] = htole32(key);
-	payload[1] = htole32(action);
-
-	return carlinkit_send_message(ctx, CARLINKIT_WIRE_KEY,
-				      (uint8_t *)payload, sizeof(payload));
+	return carlinkit_send_message(ctx, CARLINKIT_WIRE_MULTITOUCH,
+				      (uint8_t *)pts, count * sizeof(pts[0]));
 }
 
 /*
@@ -654,8 +654,7 @@ int carlinkit_send_audio(struct carlinkit_ctx *ctx, const uint8_t *pcm_data,
 	memcpy(buf, &ahdr, sizeof(ahdr));
 	memcpy(buf + sizeof(ahdr), pcm_data, pcm_len);
 
-	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_MIC_DATA, buf,
-				     buf_size);
+	ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_AUDIO, buf, buf_size);
 
 	free(buf);
 

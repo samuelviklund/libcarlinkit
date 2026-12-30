@@ -695,6 +695,100 @@ static void test_input_and_stats(void)
 	PASS();
 }
 
+static uint32_t le32_at(const uint8_t *buf, size_t pos)
+{
+	uint32_t value;
+
+	memcpy(&value, buf + pos, sizeof(value));
+
+	return le32toh(value);
+}
+
+/* Read back the last message written.  Returns its type, or 0 */
+static uint32_t last_message(uint8_t *buf, size_t size, size_t payload_len)
+{
+	size_t total = sizeof(struct carlinkit_header) + payload_len;
+	uint32_t type;
+
+	if (total > size || fake_usb_last_write(buf, size) != total)
+		return 0;
+	if (le32_at(buf, 0) != CARLINKIT_MAGIC ||
+	    le32_at(buf, 4) != payload_len)
+		return 0;
+
+	type = le32_at(buf, 8);
+
+	return le32_at(buf, 12) == ~type ? type : 0;
+}
+
+/* The bytes of the messages that carry input */
+static void test_input_bytes(void)
+{
+	static const uint8_t pcm[4] = { 1, 2, 3, 4 };
+	static const struct carlinkit_touch_point points[] = {
+		{ .id = 7, .x = 400, .y = 240, .action = CARLINKIT_TOUCH_DOWN },
+		{ .id = 8, .x = 900, .y = 0, .action = CARLINKIT_TOUCH_MOVE },
+		{ .id = 9, .x = 200, .y = 120, .action = CARLINKIT_TOUCH_UP },
+	};
+	static const uint32_t multitouch[] = {
+		0x3F000000, 0x3F000000, 1, 7, /* 0.5, 0.5, down */
+		0x3F800000, 0x00000000, 2, 8, /* 1.0, 0.0, move */
+		0x3E800000, 0x3E800000, 0, 9, /* 0.25, 0.25, up */
+	};
+	struct carlinkit_touch_point six[6];
+	struct carlinkit_touch_point bad = { .action = 0 };
+	struct carlinkit_ctx *ctx;
+	uint8_t buf[128];
+	uint8_t *payload = buf + sizeof(struct carlinkit_header);
+	size_t i;
+
+	TEST(input_bytes);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+
+	/* Microphone: decode type, volume, audio type, then the samples */
+	ASSERT_EQ(carlinkit_send_audio(ctx, pcm, sizeof(pcm), 16000),
+		  CARLINKIT_OK);
+	ASSERT_EQ(last_message(buf, sizeof(buf), 12 + sizeof(pcm)), 0x07);
+	ASSERT_EQ(le32_at(payload, 0), 5);
+	ASSERT_EQ(le32_at(payload, 4), 0);
+	ASSERT_EQ(le32_at(payload, 8), 3);
+	ASSERT_EQ(memcmp(payload + 12, pcm, sizeof(pcm)), 0);
+
+	/* Touch: action, then x and y in 0 to 10000 of an 800x480 display */
+	ASSERT_EQ(carlinkit_send_touch(ctx, 400, 480, CARLINKIT_TOUCH_DOWN),
+		  CARLINKIT_OK);
+	ASSERT_EQ(last_message(buf, sizeof(buf), 16), 0x05);
+	ASSERT_EQ(le32_at(payload, 0), 14);
+	ASSERT_EQ(le32_at(payload, 4), 5000);
+	ASSERT_EQ(le32_at(payload, 8), 10000);
+	ASSERT_EQ(le32_at(payload, 12), 0);
+
+	/* Multi-touch: 16 bytes a point and no count */
+	ASSERT_EQ(carlinkit_send_multitouch(ctx, points, 3), CARLINKIT_OK);
+	ASSERT_EQ(last_message(buf, sizeof(buf), sizeof(multitouch)), 0x17);
+	for (i = 0; i < sizeof(multitouch) / sizeof(multitouch[0]); i++)
+		ASSERT_EQ(le32_at(payload, i * 4), multitouch[i]);
+
+	memset(six, 0, sizeof(six));
+	for (i = 0; i < 6; i++)
+		six[i].action = CARLINKIT_TOUCH_DOWN;
+	ASSERT_EQ(carlinkit_send_multitouch(ctx, six, 5), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_send_multitouch(ctx, six, 6),
+		  CARLINKIT_ERR_INVALID_PARAM);
+	ASSERT_EQ(carlinkit_send_multitouch(ctx, &bad, 1),
+		  CARLINKIT_ERR_INVALID_PARAM);
+
+	/* A key is a command */
+	ASSERT_EQ(carlinkit_send_command(ctx, CARLINKIT_CMD_SELECT_DOWN),
+		  CARLINKIT_OK);
+	ASSERT_EQ(last_message(buf, sizeof(buf), 4), 0x08);
+	ASSERT_EQ(le32_at(payload, 0), 104);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 void test_session(void)
 {
 	test_start_phone_connects();
@@ -719,4 +813,5 @@ void test_session(void)
 	test_drop_after_reset();
 	test_read_stall();
 	test_input_and_stats();
+	test_input_bytes();
 }

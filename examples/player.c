@@ -2,8 +2,9 @@
 /*
  * libcarlinkit player example
  *
- * Shows the video in a window, plays the audio and sends mouse input as
- * touch events.  Needs SDL3 and FFmpeg (libavcodec).
+ * Shows the video in a window, plays the audio and sends input: the mouse as
+ * touch, the fingers on a touchscreen as multi-touch and some keys as
+ * commands.  Needs SDL3 and FFmpeg (libavcodec).
  */
 
 #include <stdio.h>
@@ -25,12 +26,23 @@
 /* Video that may wait for the main thread: two seconds at 30 fps */
 #define VIDEO_QUEUE_MAX 60
 
+/* As many as a multi-touch event takes */
+#define MAX_FINGERS 5
+
 /* H.264 data on its way from the USB reader thread to the main thread */
 struct video_packet {
 	struct video_packet *next;
 	bool resync; /* the first after a gap: the decoder must start over */
 	size_t len;
 	uint8_t data[];
+};
+
+/* A finger on a touchscreen; the position is 0.0 to 1.0 of the window */
+struct finger {
+	bool down;
+	SDL_FingerID id;
+	float x;
+	float y;
 };
 
 /* The volume of a channel on its way to the one the dongle asked for */
@@ -48,6 +60,10 @@ struct player {
 	SDL_Texture *texture;
 	Uint32 video_event;
 	Uint64 last_touch_move_ns;
+	struct finger fingers[MAX_FINGERS];
+	bool pinching; /* the mouse went down with Ctrl held */
+	uint32_t width;
+	uint32_t height;
 
 	SDL_Mutex *queue_lock;
 	struct video_packet *queue_head;
@@ -414,6 +430,144 @@ static void send_touch(struct player *player, float x, float y,
 	carlinkit_send_touch(player->ctx, (uint32_t)x, (uint32_t)y, action);
 }
 
+/* The fingers of a pinch made with the mouse */
+#define MOUSE_FINGER  ((SDL_FingerID) - 1)
+#define MIRROR_FINGER ((SDL_FingerID) - 2)
+
+static struct finger *find_finger(struct player *player, SDL_FingerID id,
+				  bool add)
+{
+	size_t i;
+
+	for (i = 0; i < MAX_FINGERS; i++) {
+		if (player->fingers[i].down && player->fingers[i].id == id)
+			return &player->fingers[i];
+	}
+	for (i = 0; add && i < MAX_FINGERS; i++) {
+		if (!player->fingers[i].down)
+			return &player->fingers[i];
+	}
+
+	return NULL;
+}
+
+/*
+ * Multi-touch, sent as the dongle's own application sends it: a finger that
+ * goes down or up is sent alone, and a move sends every finger that is down
+ */
+static void finger_event(struct player *player, SDL_FingerID id, float x,
+			 float y, Uint64 timestamp,
+			 enum carlinkit_touch_action action)
+{
+	struct carlinkit_touch_point points[MAX_FINGERS];
+	struct finger *finger;
+	size_t count = 0;
+	size_t i;
+
+	/* One finger too many, or one that was not seen going down */
+	finger = find_finger(player, id, action == CARLINKIT_TOUCH_DOWN);
+	if (!finger)
+		return;
+
+	finger->down = true;
+	finger->id = id;
+	finger->x = SDL_clamp(x, 0.0f, 1.0f);
+	finger->y = SDL_clamp(y, 0.0f, 1.0f);
+
+	if (action == CARLINKIT_TOUCH_MOVE) {
+		if (timestamp - player->last_touch_move_ns <
+		    TOUCH_MOVE_INTERVAL_NS)
+			return;
+		player->last_touch_move_ns = timestamp;
+	}
+
+	for (i = 0; i < MAX_FINGERS; i++) {
+		if (!player->fingers[i].down ||
+		    (action != CARLINKIT_TOUCH_MOVE &&
+		     &player->fingers[i] != finger))
+			continue;
+		points[count].id = (uint32_t)i;
+		points[count].x =
+			(uint32_t)(player->fingers[i].x * (float)player->width);
+		points[count].y = (uint32_t)(player->fingers[i].y *
+					     (float)player->height);
+		points[count].action = action;
+		count++;
+	}
+
+	if (action == CARLINKIT_TOUCH_UP)
+		finger->down = false;
+
+	carlinkit_send_multitouch(player->ctx, points, count);
+}
+
+/*
+ * A pinch with the mouse: one finger under the cursor and one opposite it,
+ * on the other side of the centre of the window
+ */
+static void pinch_event(struct player *player, float x, float y,
+			Uint64 timestamp, enum carlinkit_touch_action action)
+{
+	struct finger *mirror;
+
+	x /= (float)player->width;
+	y /= (float)player->height;
+
+	switch (action) {
+	case CARLINKIT_TOUCH_DOWN:
+		finger_event(player, MOUSE_FINGER, x, y, timestamp, action);
+		finger_event(player, MIRROR_FINGER, 1.0f - x, 1.0f - y,
+			     timestamp, action);
+		break;
+	case CARLINKIT_TOUCH_MOVE:
+		mirror = find_finger(player, MIRROR_FINGER, false);
+		if (mirror) {
+			mirror->x = SDL_clamp(1.0f - x, 0.0f, 1.0f);
+			mirror->y = SDL_clamp(1.0f - y, 0.0f, 1.0f);
+		}
+		finger_event(player, MOUSE_FINGER, x, y, timestamp, action);
+		break;
+	case CARLINKIT_TOUCH_UP:
+		finger_event(player, MIRROR_FINGER, 1.0f - x, 1.0f - y,
+			     timestamp, action);
+		finger_event(player, MOUSE_FINGER, x, y, timestamp, action);
+		break;
+	}
+}
+
+/* The commands that keys are sent as; select has one more for the release */
+static const struct {
+	SDL_Keycode key;
+	uint32_t command;
+} key_commands[] = {
+	{ SDLK_LEFT, CARLINKIT_CMD_LEFT },
+	{ SDLK_RIGHT, CARLINKIT_CMD_RIGHT },
+	{ SDLK_UP, CARLINKIT_CMD_UP },
+	{ SDLK_DOWN, CARLINKIT_CMD_DOWN },
+	{ SDLK_RETURN, CARLINKIT_CMD_SELECT_DOWN },
+	{ SDLK_ESCAPE, CARLINKIT_CMD_BACK },
+	{ SDLK_H, CARLINKIT_CMD_HOME },
+	{ SDLK_SPACE, CARLINKIT_CMD_PLAY_PAUSE },
+};
+
+static void send_key(struct player *player, SDL_Keycode key, bool down)
+{
+	size_t i;
+
+	if (!down) {
+		if (key == SDLK_RETURN)
+			carlinkit_send_command(player->ctx,
+					       CARLINKIT_CMD_SELECT_UP);
+		return;
+	}
+
+	for (i = 0; i < SDL_arraysize(key_commands); i++) {
+		if (key_commands[i].key == key)
+			carlinkit_send_command(player->ctx,
+					       key_commands[i].command);
+	}
+}
+
 static void event_loop(struct player *player)
 {
 	SDL_Event event;
@@ -435,25 +589,75 @@ static void event_loop(struct player *player)
 			render(player);
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
-			if (event.button.button == SDL_BUTTON_LEFT)
+			if (event.button.button != SDL_BUTTON_LEFT)
+				break;
+			player->pinching = SDL_GetModState() & SDL_KMOD_CTRL;
+			if (player->pinching)
+				pinch_event(player, event.button.x,
+					    event.button.y,
+					    event.button.timestamp,
+					    CARLINKIT_TOUCH_DOWN);
+			else
 				send_touch(player, event.button.x,
 					   event.button.y,
 					   CARLINKIT_TOUCH_DOWN);
 			break;
 		case SDL_EVENT_MOUSE_MOTION:
-			if (!(event.motion.state & SDL_BUTTON_LMASK) ||
-			    event.motion.timestamp -
-					    player->last_touch_move_ns <
-				    TOUCH_MOVE_INTERVAL_NS)
+			if (!(event.motion.state & SDL_BUTTON_LMASK))
+				break;
+			if (player->pinching) {
+				pinch_event(player, event.motion.x,
+					    event.motion.y,
+					    event.motion.timestamp,
+					    CARLINKIT_TOUCH_MOVE);
+				break;
+			}
+			if (event.motion.timestamp -
+				    player->last_touch_move_ns <
+			    TOUCH_MOVE_INTERVAL_NS)
 				break;
 			player->last_touch_move_ns = event.motion.timestamp;
 			send_touch(player, event.motion.x, event.motion.y,
 				   CARLINKIT_TOUCH_MOVE);
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_UP:
-			if (event.button.button == SDL_BUTTON_LEFT)
+			if (event.button.button != SDL_BUTTON_LEFT)
+				break;
+			if (player->pinching)
+				pinch_event(player, event.button.x,
+					    event.button.y,
+					    event.button.timestamp,
+					    CARLINKIT_TOUCH_UP);
+			else
 				send_touch(player, event.button.x,
 					   event.button.y, CARLINKIT_TOUCH_UP);
+			player->pinching = false;
+			break;
+		case SDL_EVENT_FINGER_DOWN:
+			finger_event(player, event.tfinger.fingerID,
+				     event.tfinger.x, event.tfinger.y,
+				     event.tfinger.timestamp,
+				     CARLINKIT_TOUCH_DOWN);
+			break;
+		case SDL_EVENT_FINGER_MOTION:
+			finger_event(player, event.tfinger.fingerID,
+				     event.tfinger.x, event.tfinger.y,
+				     event.tfinger.timestamp,
+				     CARLINKIT_TOUCH_MOVE);
+			break;
+		case SDL_EVENT_FINGER_UP:
+		case SDL_EVENT_FINGER_CANCELED:
+			finger_event(player, event.tfinger.fingerID,
+				     event.tfinger.x, event.tfinger.y,
+				     event.tfinger.timestamp,
+				     CARLINKIT_TOUCH_UP);
+			break;
+		case SDL_EVENT_KEY_DOWN:
+			if (!event.key.repeat)
+				send_key(player, event.key.key, true);
+			break;
+		case SDL_EVENT_KEY_UP:
+			send_key(player, event.key.key, false);
 			break;
 		}
 	}
@@ -517,6 +721,10 @@ static void print_usage(const char *prog)
 	printf("  -W           Enable wireless CarPlay and Android Auto\n");
 	printf("  -d           Enable debug logging\n");
 	printf("  -?           Show this help\n");
+	printf("\n");
+	printf("Keys: arrows, Enter (select), Escape (back), H (home), "
+	       "Space (play or pause)\n");
+	printf("Mouse: drag for one finger, hold Ctrl and drag to pinch\n");
 }
 
 int main(int argc, char *argv[])
@@ -559,6 +767,12 @@ int main(int argc, char *argv[])
 			return opt == '?' ? 0 : 1;
 		}
 	}
+
+	player.width = config.display.width;
+	player.height = config.display.height;
+
+	/* Fingers are sent as multi-touch, so not as a mouse as well */
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
 		fprintf(stderr, "Failed to initialize SDL: %s\n",
