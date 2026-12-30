@@ -88,10 +88,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       through `on_audio_volume`. Seen on hardware: media to 0.2 over 0.5 s
       before a navigation prompt, back to 1.0 after it.
 - [ ] Test the microphone in a phone call.
-- [ ] `carlinkit_send_multitouch()` accepts a finger going down or lifting
-      in the same message as others that move, which the header says not to
-      send. Test what the dongle does with such a message, and refuse it if
-      it is ignored.
+- [x] `carlinkit_send_multitouch()` accepts a finger going down or lifting
+      in the same message as others. Tested: a pinch sent that way zoomed
+      Google Maps like one sent a finger at a time, so nothing is refused.
 - [x] Message 0x14 goes from the host to the dongle and the tested dongle was
       not seen to send it, so the library no longer reports it as the
       manufacturer.

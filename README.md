@@ -359,7 +359,7 @@ struct carlinkit_touch_point both[] = {
 carlinkit_send_multitouch(ctx, both, 2);
 ```
 
-A finger that goes down or lifts is sent in an event of its own, with `CARLINKIT_TOUCH_DOWN` or `CARLINKIT_TOUCH_UP`. A move lists every finger that is down, at most 5, all with `CARLINKIT_TOUCH_MOVE`. `examples/player.c` shows it.
+The dongle's own application sends a finger that goes down or lifts in an event of its own, with `CARLINKIT_TOUCH_DOWN` or `CARLINKIT_TOUCH_UP`, and lists every finger that is down, at most 5, for a move. `examples/player.c` does the same. The tested dongle also took two fingers going down in one event, and one going down while another moved.
 
 ### Hardware Keys
 

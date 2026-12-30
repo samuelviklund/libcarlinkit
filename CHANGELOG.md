@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1
+
+### Documentation
+
+- The header, the README and `docs/protocol.md` no longer say that a finger going down or lifting has to be sent alone. That is what the dongle's own application does; the tested dongle also took both fingers of a pinch going down in one message, and one going down while the other moved
+
 ## 0.17.0
 
 ### New Features

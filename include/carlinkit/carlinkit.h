@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 17
-#define CARLINKIT_VERSION_PATCH 0
+#define CARLINKIT_VERSION_PATCH 1
 
 /*
  * Error codes
@@ -591,8 +591,10 @@ CARLINKIT_API int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x,
 				       enum carlinkit_touch_action action);
 
 /*
- * A finger that goes down or lifts is sent alone.  A move sends every finger
- * that is down, at most 5.  Each finger has its own id.
+ * At most 5 fingers, each with its own id.  The dongle's own application
+ * sends a finger that goes down or lifts alone, and every finger that is down
+ * for a move.  The tested dongle also took fingers going down or lifting
+ * together, and one doing so while another moved.
  */
 CARLINKIT_API int
 carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
