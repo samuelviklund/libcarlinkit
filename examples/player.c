@@ -19,9 +19,9 @@
 
 #define AUDIO_CHANNEL_COUNT 4
 
-/* A mouse reports far more often than a touchscreen, and the phone lags
- * behind when it gets every position */
-#define TOUCH_MOVE_INTERVAL_NS (SDL_NS_PER_SECOND / 60)
+/* The most touch moves a second that -m takes: enough to see the dongle fall
+ * behind */
+#define MAX_TOUCH_MOVES 1000
 
 /* Video that may wait for the main thread: two seconds at 30 fps */
 #define VIDEO_QUEUE_MAX 60
@@ -59,6 +59,9 @@ struct player {
 	SDL_Renderer *renderer;
 	SDL_Texture *texture;
 	Uint32 video_event;
+	/* A mouse reports far more often than the picture changes, and the
+	 * phone lags behind when it gets every position */
+	Uint64 touch_move_interval_ns;
 	Uint64 last_touch_move_ns;
 	struct finger fingers[MAX_FINGERS];
 	bool pinching; /* the mouse went down with Ctrl held */
@@ -490,7 +493,7 @@ static void finger_event(struct player *player, SDL_FingerID id, float x,
 
 	if (action == CARLINKIT_TOUCH_MOVE) {
 		if (timestamp - player->last_touch_move_ns <
-		    TOUCH_MOVE_INTERVAL_NS)
+		    player->touch_move_interval_ns)
 			return;
 		player->last_touch_move_ns = timestamp;
 	}
@@ -628,7 +631,7 @@ static void event_loop(struct player *player)
 			}
 			if (event.motion.timestamp -
 				    player->last_touch_move_ns <
-			    TOUCH_MOVE_INTERVAL_NS)
+			    player->touch_move_interval_ns)
 				break;
 			player->last_touch_move_ns = event.motion.timestamp;
 			send_touch(player, event.motion.x, event.motion.y,
@@ -730,6 +733,8 @@ static void print_usage(const char *prog)
 	printf("  -w <width>   Display width (default: 800)\n");
 	printf("  -h <height>  Display height (default: 480)\n");
 	printf("  -f <fps>     Frame rate (default: 30)\n");
+	printf("  -m <moves>   Touch moves sent a second, at most "
+	       "(default: the frame rate)\n");
 	printf("  -r <count>   Dongle resets while waiting for a phone "
 	       "(default: 5)\n");
 	printf("  -R           Right-hand drive\n");
@@ -748,6 +753,7 @@ int main(int argc, char *argv[])
 	struct player player = { 0 };
 	SDL_Window *window;
 	SDL_Thread *thread;
+	int touch_moves = 0;
 	int status = 1;
 	int opt;
 
@@ -756,7 +762,7 @@ int main(int argc, char *argv[])
 
 	carlinkit_config_init(&config);
 
-	while ((opt = getopt(argc, argv, "w:h:f:r:RWd?")) != -1) {
+	while ((opt = getopt(argc, argv, "w:h:f:m:r:RWd?")) != -1) {
 		switch (opt) {
 		case 'w':
 			config.display.width = atoi(optarg);
@@ -766,6 +772,14 @@ int main(int argc, char *argv[])
 			break;
 		case 'f':
 			config.display.fps = atoi(optarg);
+			break;
+		case 'm':
+			touch_moves = atoi(optarg);
+			if (touch_moves < 1 || touch_moves > MAX_TOUCH_MOVES) {
+				fprintf(stderr, "-m takes 1 to %d\n",
+					MAX_TOUCH_MOVES);
+				return 1;
+			}
 			break;
 		case 'r':
 			config.phone_retries = atoi(optarg);
@@ -788,6 +802,11 @@ int main(int argc, char *argv[])
 
 	player.width = config.display.width;
 	player.height = config.display.height;
+	if (touch_moves == 0)
+		touch_moves = (int)config.display.fps;
+	if (touch_moves > 0)
+		player.touch_move_interval_ns =
+			SDL_NS_PER_SECOND / (Uint64)touch_moves;
 
 	/* Fingers are sent as multi-touch, so not as a mouse as well */
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");

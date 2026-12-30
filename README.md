@@ -207,7 +207,7 @@ carlinkit_config_init(&config); /* Initialize with defaults */
 /* Display settings */
 config.display.width = 1280;    /* 320-3840 */
 config.display.height = 720;    /* 240-2160 */
-config.display.fps = 60;        /* 1-60 */
+config.display.fps = 60;        /* 1-60: the most the phone sends; a still picture sends nothing */
 
 /* Device settings */
 config.box_name = "MyCarPlay";  /* Name of the car on the phone, at most 16 bytes (default: CarlinKit) */
@@ -358,6 +358,8 @@ struct carlinkit_touch_point both[] = {
 };
 carlinkit_send_multitouch(ctx, both, 2);
 ```
+
+Send the moves of a touch no faster than the frame rate, as `examples/player.c` does unless `-m` says otherwise. More gain nothing, and from a few hundred a second the tested dongle falls behind and then stops taking data; [docs/protocol.md](docs/protocol.md) has the numbers.
 
 The dongle's own application sends a finger that goes down or lifts in an event of its own, with `CARLINKIT_TOUCH_DOWN` or `CARLINKIT_TOUCH_UP`, and lists every finger that is down, at most 5, for a move. `examples/player.c` does the same. The tested dongle also took two fingers going down in one event, and one going down while another moved.
 

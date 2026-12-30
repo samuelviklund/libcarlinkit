@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.2
+
+### Examples
+
+- `carlinkit_player` takes `-m` for the most touch moves it sends a second. Without it that is the frame rate, where it was always 60
+
+### Documentation
+
+- The header and the README say to send the moves of a touch no faster than the frame rate. `docs/protocol.md` has what was measured: from about 300 moves a second the picture trails behind the touch, and from 570 the tested dongle stops taking data within seconds
+- `docs/protocol.md` records the frame rates measured: the rate asked for is the most the phone sends, 60 at most, and a picture that does not change sends nothing
+
 ## 0.17.1
 
 ### Documentation

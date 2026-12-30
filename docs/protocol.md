@@ -104,7 +104,8 @@ Night mode and the charge mode are not tested.
 ### Open (0x01)
 
 Seven u32: width, height, frames per second, 5 (H.264), 49152 (largest
-packet), 2 and 2. The meaning of the last two comes from node-CarPlay
+packet), 2 and 2. The frames per second are the most the phone sends, see
+[What the tested dongle does](#what-the-tested-dongle-does). The meaning of the last two comes from node-CarPlay
 (`iBoxVersion` and `phoneWorkMode`). The dongle answers with an Open of its
 own, which the library only logs.
 
@@ -313,6 +314,23 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   paired phone kept connecting after either changed. Under Settings, General,
   CarPlay the phone shows the box name for a phone on a cable and the
   Bluetooth name for a wireless one.
+- **Frame rate.** The phone sends a frame only when the picture changes, so
+  none arrive from a home screen on which nothing moves. While a map was
+  dragged, 29 to 31 frames a second arrived with 30 asked for in Open, and 55
+  to 58 with 60, about 2 MB a second at 800 by 480. With 120 asked for the
+  dongle started as usual and still sent no more than 61.
+- **Touch rate.** Moves of a single touch (0x05), sent while dragging a map
+  with 60 frames a second asked for:
+
+  | Moves a second | What happened |
+  | --- | --- |
+  | 58, 108 | nothing unusual; all the writes of a second took 1 to 3 ms |
+  | 235 | nothing seen in the numbers; the writes took 6 ms |
+  | 300 | the map kept moving after the touch had ended; the writes took 7 to 9 ms |
+  | 460 | it kept moving for much longer; the writes took 15 to 32 ms |
+  | 570 to 840 | the map followed sluggishly; the writes took 80 to 290 ms, and after four seconds one timed out and the video stopped |
+
+  So the phone falls behind before the writes slow down.
 - **Driving side.** With 1 in `/tmp/hand_drive_mode` the CarPlay dock is on
   the right of the picture, with 0 on the left. `"drivePosition":1` in the
   settings of the start sequence does the same without the file. A settings

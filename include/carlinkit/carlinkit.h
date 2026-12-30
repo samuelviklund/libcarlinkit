@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 17
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_PATCH 2
 
 /*
  * Error codes
@@ -585,6 +585,11 @@ CARLINKIT_API void carlinkit_msg_free(struct carlinkit_msg *msg);
  * All functions that send to the dongle block until the data is written, for
  * up to timeouts.usb_write_ms, and wait for each other.  If the dongle stops
  * accepting data, each call may take that long.
+ *
+ * Send the moves of a touch no faster than the frame rate.  The picture does
+ * not follow more of them, and the tested dongle falls behind: 108 moves a
+ * second were fine, at about 300 the picture kept moving after the touch had
+ * ended, and from 570 the dongle stopped taking data within seconds.
  */
 CARLINKIT_API int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x,
 				       uint32_t y,
