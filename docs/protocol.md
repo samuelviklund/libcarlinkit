@@ -93,8 +93,11 @@ Differences from the dongle's own application:
   1 right) into the settings JSON. Tested: either one alone moves the dock.
 - With night mode it also sends command 16 (night) or 17 (day).
 - Its default for `/tmp/charge_mode` is 0.
+- Before the icon it sends 0x14 with two u32, the id of a car brand and 0. The
+  library does not send 0x14. The tested dongle was not seen to send one
+  either: other hosts can read a 0x14 that arrives, the application cannot.
 
-The other two are not tested.
+Night mode and the charge mode are not tested.
 
 ### Open (0x01)
 
@@ -193,7 +196,6 @@ not been tried.
 | 0x0D | the dongle's Bluetooth name, text | `on_dongle_info` | hw |
 | 0x0E | the dongle's WiFi name, text | `on_dongle_info` | hw |
 | 0x12 | the phones the dongle is paired with | logs how many | hw |
-| 0x14 | manufacturer information; not seen from the tested dongle | reads the payload as text for `on_dongle_info`, where node-CarPlay reads two u32 | |
 | 0x19 | the dongle's settings | logs it | |
 | 0x23 | a wireless attempt begins; the phone's address | keeps waiting for the phone | hw |
 | 0x24 | Bluetooth is up; the phone's address | keeps waiting for the phone | hw |
@@ -314,6 +316,5 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
 - What 0x26 is. Published notes on the firmware of the CPC200-CCPA call it
   `Bluetooth_Listen`: the dongle is waiting for a phone on Bluetooth. That
   fits, but nothing ties it to that on the tested dongle.
-- What the tested dongle sends as 0x14, if anything.
 - How the dongle chooses between two paired phones in range.
 - Everything about Android Auto.

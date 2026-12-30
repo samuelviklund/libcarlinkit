@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+
+### Breaking Changes
+
+- `manufacturer` is removed from `struct carlinkit_dongle_info`. It was filled from message 0x14, which the host sends to the dongle: the tested dongle never sent it and the dongle's own application cannot read one
+- The SONAME is now `libcarlinkit.so.0.16`
+
 ## 0.15.3
 
 ### Examples

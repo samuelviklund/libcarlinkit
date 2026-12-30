@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Print dongle information (firmware, BT/WiFi names, manufacturer)
+ * Print dongle information (firmware, BT address, BT/WiFi names)
  */
 
 #include <stdio.h>
@@ -26,8 +26,6 @@ static void on_dongle_info(struct carlinkit_ctx *ctx,
 	printf("--- Dongle Info ---\n");
 	if (info->firmware_version)
 		printf("  Firmware:     %s\n", info->firmware_version);
-	if (info->manufacturer)
-		printf("  Manufacturer: %s\n", info->manufacturer);
 	if (info->bt_address)
 		printf("  BT Address:   %s\n", info->bt_address);
 	if (info->bt_name)
@@ -110,9 +108,6 @@ int main(void)
 			printf("  Firmware:     %s\n",
 			       info.firmware_version ? info.firmware_version :
 						       "(unknown)");
-			printf("  Manufacturer: %s\n",
-			       info.manufacturer ? info.manufacturer :
-						   "(unknown)");
 			printf("  BT Address:   %s\n",
 			       info.bt_address ? info.bt_address : "(unknown)");
 			printf("  BT Name:      %s\n",

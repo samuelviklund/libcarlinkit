@@ -44,7 +44,6 @@ static void touch_media(const struct carlinkit_media_info *info)
 static void touch_dongle_info(const struct carlinkit_dongle_info *info)
 {
 	touch_str(info->firmware_version);
-	touch_str(info->manufacturer);
 	touch_str(info->bt_address);
 	touch_str(info->bt_name);
 	touch_str(info->wifi_name);

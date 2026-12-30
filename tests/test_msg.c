@@ -60,7 +60,6 @@ static void test_msg_free_dongle_info(void)
 	memset(&msg, 0, sizeof(msg));
 	msg.type = CARLINKIT_MSG_DONGLE_INFO;
 	msg.dongle_info.firmware_version = strdup("1.0");
-	msg.dongle_info.manufacturer = strdup("ACME");
 	msg.dongle_info.bt_address = strdup("AA:BB:CC:DD:EE:FF");
 	msg.dongle_info.bt_name = strdup("dongle");
 	msg.dongle_info.wifi_name = strdup("wifi");

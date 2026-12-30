@@ -643,7 +643,6 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	/* Free resources */
 	free(ctx->send_buf);
 	free(ctx->dongle_firmware_version);
-	free(ctx->dongle_manufacturer);
 	free(ctx->dongle_bt_address);
 	free(ctx->dongle_bt_name);
 	free(ctx->dongle_wifi_name);
@@ -711,9 +710,6 @@ int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
 	info->firmware_version = ctx->dongle_firmware_version ?
 					 strdup(ctx->dongle_firmware_version) :
 					 NULL;
-	info->manufacturer = ctx->dongle_manufacturer ?
-				     strdup(ctx->dongle_manufacturer) :
-				     NULL;
 	info->bt_address =
 		ctx->dongle_bt_address ? strdup(ctx->dongle_bt_address) : NULL;
 	info->bt_name =
@@ -722,7 +718,6 @@ int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
 		ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) : NULL;
 
 	if ((ctx->dongle_firmware_version && !info->firmware_version) ||
-	    (ctx->dongle_manufacturer && !info->manufacturer) ||
 	    (ctx->dongle_bt_address && !info->bt_address) ||
 	    (ctx->dongle_bt_name && !info->bt_name) ||
 	    (ctx->dongle_wifi_name && !info->wifi_name)) {
@@ -744,7 +739,6 @@ void carlinkit_dongle_info_free(struct carlinkit_dongle_info *info)
 		return;
 
 	free((void *)info->firmware_version);
-	free((void *)info->manufacturer);
 	free((void *)info->bt_address);
 	free((void *)info->bt_name);
 	free((void *)info->wifi_name);
@@ -1249,7 +1243,6 @@ void carlinkit_msg_free(struct carlinkit_msg *msg)
 		break;
 	case CARLINKIT_MSG_DONGLE_INFO:
 		free((void *)msg->dongle_info.firmware_version);
-		free((void *)msg->dongle_info.manufacturer);
 		free((void *)msg->dongle_info.bt_address);
 		free((void *)msg->dongle_info.bt_name);
 		free((void *)msg->dongle_info.wifi_name);

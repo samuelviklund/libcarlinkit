@@ -12,7 +12,7 @@ A C library for communicating with Carlinkit USB dongles. It receives the video 
 - Touch and multi-touch input (up to 10 points)
 - Hardware key events
 - Media information (now-playing)
-- Dongle information (firmware version, manufacturer, BT/WiFi names)
+- Dongle information (firmware version, BT address, BT/WiFi names)
 - Hotplug detection
 - Automatic retry on failed dongle initialization
 - Both synchronous and asynchronous APIs

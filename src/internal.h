@@ -221,7 +221,6 @@ struct carlinkit_ctx {
 
 	/* Dongle info (cached from wire messages) */
 	char *dongle_firmware_version;
-	char *dongle_manufacturer;
 	char *dongle_bt_address;
 	char *dongle_bt_name;
 	char *dongle_wifi_name;

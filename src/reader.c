@@ -905,8 +905,6 @@ static void deliver_dongle_info(struct carlinkit_ctx *ctx)
 	pthread_mutex_lock(&ctx->state_lock);
 	if (ctx->dongle_firmware_version)
 		info->firmware_version = strdup(ctx->dongle_firmware_version);
-	if (ctx->dongle_manufacturer)
-		info->manufacturer = strdup(ctx->dongle_manufacturer);
 	if (ctx->dongle_bt_address)
 		info->bt_address = strdup(ctx->dongle_bt_address);
 	if (ctx->dongle_bt_name)
@@ -980,12 +978,6 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 	case CARLINKIT_WIRE_WIFI_DEVICE_NAME:
 		cache_dongle_info(ctx, &ctx->dongle_wifi_name, payload, len,
 				  "WiFi name");
-		deliver_dongle_info(ctx);
-		break;
-
-	case CARLINKIT_WIRE_MANUFACTURER_INFO:
-		cache_dongle_info(ctx, &ctx->dongle_manufacturer, payload, len,
-				  "manufacturer");
 		deliver_dongle_info(ctx);
 		break;
 

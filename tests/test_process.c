@@ -38,7 +38,6 @@ static void free_test_ctx(struct carlinkit_ctx *ctx)
 	pthread_mutex_destroy(&ctx->stats.fps_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->dongle_firmware_version);
-	free(ctx->dongle_manufacturer);
 	free(ctx->dongle_bt_address);
 	free(ctx->dongle_bt_name);
 	free(ctx->dongle_wifi_name);

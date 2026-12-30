@@ -74,10 +74,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       through `on_audio_volume`. Seen on hardware: media to 0.2 over 0.5 s
       before a navigation prompt, back to 1.0 after it.
 - [ ] Test the microphone in a phone call.
-- [ ] The library reads message 0x14 as text for the manufacturer of the
-      dongle information, where node-CarPlay reads two integers, and the
-      tested dongle was not seen to send it. Find out what it holds, or stop
-      reporting it.
+- [x] Message 0x14 goes from the host to the dongle and the tested dongle was
+      not seen to send it, so the library no longer reports it as the
+      manufacturer.
 - [ ] Test repeated reconnects, prolonged streaming and suspend/resume on
       physical dongles. Record dongle models, firmware, phone platforms and
       results, and publish them.

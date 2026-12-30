@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 15
-#define CARLINKIT_VERSION_PATCH 3
+#define CARLINKIT_VERSION_MINOR 16
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -193,7 +193,6 @@ struct carlinkit_audio_info {
  */
 struct carlinkit_dongle_info {
 	const char *firmware_version;
-	const char *manufacturer;
 	const char *bt_address;
 	const char *bt_name;
 	const char *wifi_name;
