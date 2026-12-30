@@ -3,9 +3,10 @@
  * Replay a recorded session through the fake USB
  *
  * A recording, as carlinkit_record writes it, has what a dongle sent and what
- * the library sent to it.  The dongle's messages are read back in, and the
- * test checks what the application is told and that the library still sends
- * what it sent then.
+ * the library sent to it, and may have what the application was told.  The
+ * dongle's messages are read back in, and the test checks that the
+ * application is told the same things in the same order and that the library
+ * still sends what it sent then.
  *
  * The recordings directory beside this file has a made-up session.  Real
  * recordings are not part of the repository: the test also replays every
@@ -22,22 +23,39 @@
 
 #include "fake_usb.h"
 #include "internal.h"
+#include "record_events.h"
 #include "test.h"
 
 #define WAIT_MS 10000
 
+enum line_kind {
+	TO_DONGLE,
+	FROM_DONGLE,
+	EVENT,
+};
+
+/* A line of a recording: a message, or what the application was told */
 struct message {
-	bool to_dongle;
+	enum line_kind kind;
 	uint32_t type;
 	size_t len;
 	size_t kept;	  /* bytes of the payload that the recording has */
 	uint8_t *payload; /* len bytes: what was cut off is zero */
+	char *event;
 };
 
-/* What a recording holds: the messages to the dongle, and of those from it
- * the number with video and the phone it ends with */
+/* A list of events, as record_events.h writes them */
+struct events {
+	char **lines;
+	size_t count;
+};
+
+/* What a recording holds: the messages to the dongle, what the application
+ * was told, and of the messages from the dongle the number with video and the
+ * phone it ends with */
 static struct message *sent;
 static size_t sent_count;
+static struct events recorded;
 static int recorded_videos;
 static enum carlinkit_phone_type recorded_phone;
 
@@ -45,26 +63,48 @@ static enum carlinkit_phone_type recorded_phone;
 static atomic_bool feed_stop;
 static atomic_bool feed_failed;
 
-/* What the application was told */
+/* What the application was told in the replay.  The list is the reader
+ * thread's until the connection is closed. */
+static struct events told;
+static atomic_int told_count;
 static atomic_int phone_type;
 static atomic_int video_frames;
 
-static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
-		     void *user)
+static void add_event(struct events *events, char *line)
 {
-	atomic_store(&phone_type, (int)type);
+	char **grown =
+		realloc(events->lines, (events->count + 1) * sizeof(*grown));
+
+	if (!grown || !line)
+		abort();
+	events->lines = grown;
+	events->lines[events->count++] = line;
 }
 
-static void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
-		     size_t nal_len, uint8_t nal_type, void *user)
+static void free_events(struct events *events)
 {
-	atomic_fetch_add(&video_frames, 1);
+	size_t i;
+
+	for (i = 0; i < events->count; i++)
+		free(events->lines[i]);
+	free(events->lines);
+	events->lines = NULL;
+	events->count = 0;
 }
 
-static const struct carlinkit_callbacks callbacks = {
-	.on_phone = on_phone,
-	.on_video = on_video,
-};
+static void on_event(struct event_log *log, const char *text)
+{
+	int type;
+
+	add_event(&told, strdup(text));
+	if (strncmp(text, "video ", 6) == 0)
+		atomic_fetch_add(&video_frames, 1);
+	if (sscanf(text, "phone %d", &type) == 1)
+		atomic_store(&phone_type, type);
+	atomic_fetch_add(&told_count, 1);
+}
+
+static struct event_log event_log = { .line = on_event };
 
 static int hex_digit(int c)
 {
@@ -84,11 +124,12 @@ static void free_sent(void)
 	free(sent);
 	sent = NULL;
 	sent_count = 0;
+	free_events(&recorded);
 }
 
 /*
- * Read the next message of a recording.  Returns 1 with the message, whose
- * payload the caller frees, 0 at the end and -1 if the line is malformed.
+ * Read the next line of a recording.  Returns 1 with the line, whose payload
+ * or event the caller frees, 0 at the end and -1 if the line is malformed.
  */
 static int read_message(FILE *file, struct message *msg)
 {
@@ -111,13 +152,29 @@ static int read_message(FILE *file, struct message *msg)
 	}
 	ungetc(c, file);
 
-	if (fscanf(file, "%lld %c %x %zu", &ms, &direction, &msg->type,
-		   &msg->len) != 4 ||
-	    (direction != '<' && direction != '>'))
+	memset(msg, 0, sizeof(*msg));
+	if (fscanf(file, "%lld %c", &ms, &direction) != 2)
 		return -1;
 
-	msg->to_dongle = direction == '>';
-	msg->kept = 0;
+	if (direction == '=') {
+		char text[256];
+		size_t len;
+
+		if (fgetc(file) != ' ' || !fgets(text, sizeof(text), file))
+			return -1;
+		len = strlen(text);
+		if (len > 0 && text[len - 1] == '\n')
+			text[--len] = '\0';
+		msg->kind = EVENT;
+		msg->event = strdup(text);
+		return msg->event ? 1 : -1;
+	}
+
+	if ((direction != '<' && direction != '>') ||
+	    fscanf(file, "%x %zu", &msg->type, &msg->len) != 2)
+		return -1;
+
+	msg->kind = direction == '>' ? TO_DONGLE : FROM_DONGLE;
 	msg->payload = calloc(1, msg->len + 1);
 	if (!msg->payload)
 		return -1;
@@ -171,7 +228,11 @@ static bool scan_recording(const char *path)
 		return false;
 
 	while ((ret = read_message(file, &msg)) == 1) {
-		if (msg.to_dongle) {
+		if (msg.kind == EVENT) {
+			add_event(&recorded, msg.event);
+			continue;
+		}
+		if (msg.kind == TO_DONGLE) {
 			grown = realloc(sent, (sent_count + 1) * sizeof(*sent));
 			if (!grown) {
 				free(msg.payload);
@@ -237,8 +298,9 @@ static void *feed_thread(void *arg)
 
 	while (file && !atomic_load(&feed_stop) &&
 	       (ret = read_message(file, &msg)) == 1) {
-		if (msg.to_dongle) {
+		if (msg.kind != FROM_DONGLE) {
 			free(msg.payload);
+			free(msg.event);
 			continue;
 		}
 
@@ -360,8 +422,36 @@ static bool wait_for(atomic_int *value, int wanted)
 	return false;
 }
 
+/*
+ * Whether the application was told what the recording says it was told then,
+ * in the same order.  A recording without events passes.
+ */
+static bool events_match(void)
+{
+	size_t i;
+
+	if (recorded.count == 0)
+		return true;
+
+	for (i = 0; i < recorded.count && i < told.count; i++) {
+		if (strcmp(recorded.lines[i], told.lines[i]) != 0) {
+			printf("(event %zu: \"%s\", recorded \"%s\") ", i,
+			       told.lines[i], recorded.lines[i]);
+			return false;
+		}
+	}
+	if (recorded.count != told.count) {
+		printf("(%zu events, recorded %zu) ", told.count,
+		       recorded.count);
+		return false;
+	}
+
+	return true;
+}
+
 static void replay(char *path)
 {
+	struct carlinkit_callbacks callbacks = { 0 };
 	struct carlinkit_config config;
 	struct carlinkit_stats stats = { 0 };
 	enum carlinkit_phone_type phone;
@@ -369,10 +459,13 @@ static void replay(char *path)
 	pthread_t feeder;
 	bool complete;
 	bool matched;
+	bool same_events;
 	int started;
 
 	ASSERT_TRUE(scan_recording(path));
 
+	free_events(&told);
+	atomic_store(&told_count, 0);
 	atomic_store(&phone_type, -1);
 	atomic_store(&video_frames, 0);
 	atomic_store(&feed_stop, false);
@@ -386,10 +479,13 @@ static void replay(char *path)
 
 	/* Everything up to the join runs whatever happens, so that the
 	 * thread never outlives the test */
+	event_callbacks(&callbacks, &event_log);
 	pthread_create(&feeder, NULL, feed_thread, path);
 	started = carlinkit_start(ctx, &callbacks);
 	complete = started == CARLINKIT_OK &&
-		   wait_for(&video_frames, recorded_videos);
+		   wait_for(&video_frames, recorded_videos) &&
+		   (recorded.count == 0 ||
+		    wait_for(&told_count, (int)recorded.count));
 	phone = carlinkit_get_phone_type(ctx);
 	carlinkit_get_stats(ctx, &stats);
 	atomic_store(&feed_stop, true);
@@ -398,6 +494,7 @@ static void replay(char *path)
 	/* A recording ends with the disconnect */
 	carlinkit_disconnect(ctx);
 	matched = writes_match();
+	same_events = events_match();
 	carlinkit_ctx_free(ctx);
 	carlinkit_exit();
 
@@ -408,6 +505,7 @@ static void replay(char *path)
 	ASSERT_EQ(phone, recorded_phone);
 	ASSERT_EQ(stats.protocol_errors, 0);
 	ASSERT_EQ(stats.usb_read_errors, 0);
+	ASSERT_TRUE(same_events);
 	ASSERT_TRUE(matched);
 	PASS();
 }
@@ -437,6 +535,7 @@ static void replay_directory(const char *dir_path)
 		snprintf(path, sizeof(path), "%s/%s", dir_path, entry->d_name);
 		replay(path);
 		free_sent();
+		free_events(&told);
 	}
 
 	closedir(dir);

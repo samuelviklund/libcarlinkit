@@ -74,7 +74,7 @@ Built into `build/examples`:
 - `carlinkit_simple` - connect and print what the dongle reports
 - `carlinkit_player` - show the video, play the audio, and send the mouse as touch, a drag with Ctrl held as a two-finger pinch, the fingers on a touchscreen as multi-touch, and the arrow keys, Enter, Escape, H and Space as key commands. Only built when SDL3 and FFmpeg (libavcodec) are installed
 - `carlinkit_dump` - write the video and audio to files
-- `carlinkit_record` - write every message that crosses USB to a text file, with video, audio and album covers cut down to their headers and what could name a phone replaced. Read the file before sharing it: media information, such as the title of a song, is kept
+- `carlinkit_record` - write every message that crosses USB, and what the application was told because of it, to a text file, with video, audio and album covers cut down to their headers and what could name a phone replaced. Read the file before sharing it: media information, such as the title of a song, is kept
 - `carlinkit_dongle_info` - print the dongle's information
 - `carlinkit_reconnect_test` - repeat connect and disconnect
 

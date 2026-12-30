@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.4
+
+### Examples
+
+- `carlinkit_record` also writes what the application was told, on a line after the message from the dongle that led to it: a phone, a video frame and its size, an audio command, a change of volume, media information and so on
+
+### Tests
+
+- The replay test compares what the application is told with those lines, in order, so a lost change of volume or two audio commands that change places no longer pass. A recording without such lines is replayed as before
+
 ## 0.17.3
 
 ### Examples

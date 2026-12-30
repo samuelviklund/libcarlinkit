@@ -26,6 +26,9 @@ add_executable(carlinkit_lifecycle_tests
     fake_usb.c
 )
 target_link_libraries(carlinkit_lifecycle_tests PRIVATE carlinkit_testlib)
+# The replay test forms the events of a recording as the recorder writes them
+target_include_directories(carlinkit_lifecycle_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../examples)
 target_compile_definitions(carlinkit_lifecycle_tests PRIVATE
     RECORDINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/recordings")
 # Register with ctest

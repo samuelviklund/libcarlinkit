@@ -13,6 +13,13 @@
  * and what could name a phone is replaced by x: the names of the dongle, and
  * from the dongle every message of a type not known to be free of that.
  *
+ * After the message from the dongle that led to it comes what the application
+ * was told, as a line of the form
+ *
+ *   <ms> = <event>
+ *
+ * with the event as record_events.h writes it.
+ *
  * Read a recording before sharing it: media information, such as the title of
  * a song, is kept as it is.
  */
@@ -27,6 +34,8 @@
 #include <unistd.h>
 
 #include <carlinkit/carlinkit.h>
+
+#include "record_events.h"
 
 /* Message types that are written, at least in part, as they are */
 #define TYPE_OPEN      0x01
@@ -110,26 +119,20 @@ static size_t kept_len(bool to_dongle, uint32_t type, const uint8_t *payload,
 	}
 }
 
-static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
-		     const uint8_t *payload, size_t len, void *user)
+/*
+ * Start a line with the time.  Messages and events come from several threads,
+ * so the file is locked until end_line().  Returns false, with the file not
+ * locked, once a write has failed.
+ */
+static bool begin_line(struct recorder *rec)
 {
-	struct recorder *rec = user;
 	struct timespec now;
-	size_t plain = len;
-	size_t kept = len;
 	long long ms;
-	size_t i;
 
-	(void)ctx;
-
-	if (!rec->all)
-		kept = kept_len(to_dongle, type, payload, len, &plain);
-
-	/* Messages come from several threads: one line at a time */
 	flockfile(rec->out);
 	if (rec->error) {
 		funlockfile(rec->out);
-		return;
+		return false;
 	}
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
@@ -139,9 +142,41 @@ static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
 	}
 	ms = (now.tv_sec - rec->start.tv_sec) * 1000LL +
 	     (now.tv_nsec - rec->start.tv_nsec) / 1000000;
+	fprintf(rec->out, "%lld ", ms);
 
-	fprintf(rec->out, "%lld %c %02x %zu", ms, to_dongle ? '>' : '<', type,
-		len);
+	return true;
+}
+
+static void end_line(struct recorder *rec)
+{
+	fputc('\n', rec->out);
+
+	/* Written out line by line, so that a full disk shows at once */
+	if (fflush(rec->out) != 0 || ferror(rec->out)) {
+		rec->error = errno ? errno : EIO;
+		running = 0;
+	}
+
+	funlockfile(rec->out);
+}
+
+static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
+		     const uint8_t *payload, size_t len, void *user)
+{
+	struct recorder *rec = user;
+	size_t plain = len;
+	size_t kept = len;
+	size_t i;
+
+	(void)ctx;
+
+	if (!rec->all)
+		kept = kept_len(to_dongle, type, payload, len, &plain);
+
+	if (!begin_line(rec))
+		return;
+
+	fprintf(rec->out, "%c %02x %zu", to_dongle ? '>' : '<', type, len);
 	if (kept > 0)
 		fputc(' ', rec->out);
 	for (i = 0; i < kept; i++) {
@@ -151,25 +186,23 @@ static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
 
 		fprintf(rec->out, "%02x", byte);
 	}
-	fputc('\n', rec->out);
 
-	/* Written out line by line, so that a full disk shows at once */
-	if ((fflush(rec->out) != 0 || ferror(rec->out)) && !rec->error) {
-		rec->error = errno ? errno : EIO;
-		running = 0;
-	}
-
-	funlockfile(rec->out);
+	end_line(rec);
 }
 
-static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
-		     void *user)
+/* What the application is told, after the message that it came from */
+static void on_event(struct event_log *log, const char *text)
 {
-	(void)ctx;
-	(void)user;
+	struct recorder *rec = log->user;
 
-	printf("Phone %s\n",
-	       type == CARLINKIT_PHONE_NONE ? "gone" : "connected");
+	if (strncmp(text, "phone ", 6) == 0)
+		printf("Phone %s\n",
+		       strcmp(text, "phone 0") == 0 ? "gone" : "connected");
+
+	if (!begin_line(rec))
+		return;
+	fprintf(rec->out, "= %s", text);
+	end_line(rec);
 }
 
 static void on_disconnect(struct carlinkit_ctx *ctx,
@@ -200,6 +233,7 @@ int main(int argc, char *argv[])
 	struct carlinkit_callbacks callbacks = { 0 };
 	struct carlinkit_config config;
 	struct recorder rec = { 0 };
+	struct event_log events = { .line = on_event, .user = &rec };
 	struct sigaction sa = { 0 };
 	struct carlinkit_ctx *ctx;
 	int status = 1;
@@ -269,7 +303,7 @@ int main(int argc, char *argv[])
 		goto out;
 	}
 
-	callbacks.on_phone = on_phone;
+	event_callbacks(&callbacks, &events);
 	callbacks.on_disconnect = on_disconnect;
 
 	ret = carlinkit_start(ctx, &callbacks);
