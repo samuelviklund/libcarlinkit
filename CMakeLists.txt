@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(libcarlinkit
-    VERSION 0.17.5
+    VERSION 0.17.6
     DESCRIPTION "Carlinkit dongle communication library"
     LANGUAGES C
 )
@@ -19,6 +19,9 @@ endif()
 # Compiler flags
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+
+# For clang-tidy and editors: compile_commands.json in the build directory
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Warnings
 add_compile_options(
@@ -92,6 +95,11 @@ set(CARLINKIT_HEADERS
 
 # Create library
 add_library(carlinkit ${CARLINKIT_SOURCES})
+
+# The library does byte math on what goes over the wire, where a conversion
+# that changes a value should not pass unnoticed
+set(CARLINKIT_CONVERSION_WARNINGS -Wconversion -Wsign-conversion)
+target_compile_options(carlinkit PRIVATE ${CARLINKIT_CONVERSION_WARNINGS})
 
 # Set library properties.  Before 1.0 a minor release may change the layout of
 # the public structs, so each has its own SONAME.
@@ -195,6 +203,7 @@ if(BUILD_TESTS OR CARLINKIT_FUZZ)
         Threads::Threads
     )
     target_compile_definitions(carlinkit_testlib PRIVATE _GNU_SOURCE CARLINKIT_BUILD)
+    target_compile_options(carlinkit_testlib PRIVATE ${CARLINKIT_CONVERSION_WARNINGS})
     # The tests connect some fifty times, and each time wait for this
     target_compile_definitions(carlinkit_testlib PUBLIC CARLINKIT_RESET_SETTLE_MS=100)
 endif()

@@ -151,7 +151,7 @@ static void test_process_video_basic(void)
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_msg msg;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 	int ret;
 
 	TEST(process_video_basic);
@@ -232,7 +232,7 @@ static void test_process_video_zero_length(void)
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_msg msg;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 	int ret;
 
 	TEST(process_video_zero_length);
@@ -258,7 +258,7 @@ static void test_process_video_stats(void)
 {
 	struct carlinkit_ctx *ctx;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 
 	TEST(process_video_stats);
 	ctx = make_test_ctx();
@@ -315,7 +315,7 @@ static void test_process_audio_pcm(void)
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_msg msg;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 	int ret;
 
 	TEST(process_audio_pcm);
@@ -352,7 +352,7 @@ static void test_process_audio_decode_types(void)
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_msg msg;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 
 	TEST(process_audio_decode_types);
 	ctx = make_test_ctx();
@@ -427,7 +427,7 @@ static void test_process_audio_channels(void)
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_msg msg;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 
 	TEST(process_audio_channels);
 	ctx = make_test_ctx();
@@ -469,7 +469,7 @@ static void test_process_audio_command(void)
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_msg msg;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 	int ret;
 
 	TEST(process_audio_command);
@@ -518,7 +518,7 @@ static void test_process_audio_stats(void)
 {
 	struct carlinkit_ctx *ctx;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 
 	TEST(process_audio_stats);
 	ctx = make_test_ctx();
@@ -540,7 +540,7 @@ static void test_process_audio_volume(void)
 	struct carlinkit_ctx *ctx;
 	struct carlinkit_msg msg;
 	uint8_t *payload;
-	size_t payload_len;
+	size_t payload_len = 0;
 
 	TEST(process_audio_volume);
 	ctx = make_test_ctx();
@@ -569,7 +569,7 @@ static bool volume_change(struct carlinkit_ctx *ctx, float volume,
 			  float duration, struct carlinkit_msg *msg)
 {
 	uint8_t *payload;
-	size_t len;
+	size_t len = 0;
 
 	payload = make_audio_volume_payload(CARLINKIT_AUDIO_WIRE_MEDIA, volume,
 					    duration, &len);
@@ -1406,7 +1406,7 @@ static void test_callback_streams(void)
 {
 	struct carlinkit_ctx *ctx;
 	uint8_t *payload;
-	size_t len;
+	size_t len = 0;
 
 	TEST(callback_streams);
 	ctx = make_test_ctx();

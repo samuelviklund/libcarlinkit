@@ -63,7 +63,7 @@ uint64_t carlinkit_get_time_ms(void)
 	struct timespec ts;
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
 /*
@@ -141,6 +141,27 @@ void carlinkit_set_log_callback(carlinkit_log_cb callback, void *user)
 }
 
 /*
+ * strerror_r() comes in two kinds.  glibc's returns the text, which need not
+ * be in the buffer; the standard one, as in musl, returns 0 and fills the
+ * buffer.  _Generic picks the function for the kind that was declared.
+ */
+static inline const char *errno_text_gnu(const char *text, const char *buf)
+{
+	(void)buf;
+	return text;
+}
+
+static inline const char *errno_text_posix(int ret, const char *buf)
+{
+	return ret == 0 ? buf : "Unknown error";
+}
+
+#define errno_text(err, buf, size)         \
+	_Generic(strerror_r(0, buf, size), \
+		char *: errno_text_gnu,    \
+		int: errno_text_posix)(strerror_r(err, buf, size), buf)
+
+/*
  * Error string lookup
  */
 const char *carlinkit_strerror(int error)
@@ -154,7 +175,7 @@ const char *carlinkit_strerror(int error)
 	if (error > -1000) {
 		static _Thread_local char errbuf[128];
 
-		return strerror_r(-error, errbuf, sizeof(errbuf));
+		return errno_text(-error, errbuf, sizeof(errbuf));
 	}
 
 	/* Check library errors */
@@ -463,7 +484,7 @@ static bool sleep_cancellable(struct carlinkit_ctx *ctx, int ms)
 	while (ms > 0) {
 		if (atomic_load(&ctx->cancel) > 0)
 			return false;
-		usleep(MIN(ms, 50) * 1000);
+		usleep((useconds_t)MIN(ms, 50) * 1000);
 		ms -= 50;
 	}
 
@@ -501,9 +522,11 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 	ctx->config.bt_name = NULL;
 	ctx->config.wifi_name = NULL;
 	if (config->bt_name)
-		strcpy(ctx->bt_name, config->bt_name);
+		snprintf(ctx->bt_name, sizeof(ctx->bt_name), "%s",
+			 config->bt_name);
 	if (config->wifi_name)
-		strcpy(ctx->wifi_name, config->wifi_name);
+		snprintf(ctx->wifi_name, sizeof(ctx->wifi_name), "%s",
+			 config->wifi_name);
 	if (config->box_name) {
 		ctx->box_name = strdup(config->box_name);
 		if (!ctx->box_name) {
@@ -955,7 +978,8 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 
 	/* Create stop pipe */
 	if (pipe(ctx->stop_pipe) < 0) {
-		log_error("failed to create stop pipe: %s", strerror(errno));
+		log_error("failed to create stop pipe: %s",
+			  carlinkit_strerror(-errno));
 		return CARLINKIT_ERR_PIPE;
 	}
 
@@ -970,7 +994,7 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 				     carlinkit_heartbeat_thread, ctx);
 		if (ret != 0) {
 			log_warn("failed to create heartbeat thread: %s",
-				 strerror(ret));
+				 carlinkit_strerror(-ret));
 			atomic_store(&ctx->heartbeat_running, false);
 			/* Continue without heartbeat */
 		} else {
@@ -983,7 +1007,8 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 	ret = pthread_create(&ctx->reader_thread, NULL, carlinkit_reader_thread,
 			     ctx);
 	if (ret != 0) {
-		log_error("failed to create reader thread: %s", strerror(ret));
+		log_error("failed to create reader thread: %s",
+			  carlinkit_strerror(-ret));
 		return CARLINKIT_ERR_THREAD;
 	}
 	ctx->reader_created = true;
@@ -1290,12 +1315,15 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 	stats->audio_bytes = atomic_load(&ctx->stats.audio_bytes);
 	stats->video_frames = atomic_load(&ctx->stats.video_frames);
 	stats->audio_packets = atomic_load(&ctx->stats.audio_packets);
-	stats->usb_read_errors = atomic_load(&ctx->stats.usb_read_errors);
-	stats->usb_write_errors = atomic_load(&ctx->stats.usb_write_errors);
-	stats->protocol_errors = atomic_load(&ctx->stats.protocol_errors);
+	stats->usb_read_errors =
+		(uint32_t)atomic_load(&ctx->stats.usb_read_errors);
+	stats->usb_write_errors =
+		(uint32_t)atomic_load(&ctx->stats.usb_write_errors);
+	stats->protocol_errors =
+		(uint32_t)atomic_load(&ctx->stats.protocol_errors);
 
 	pthread_mutex_lock(&ctx->msg_queue.lock);
-	stats->queue_drops = ctx->msg_queue.drops;
+	stats->queue_drops = (uint32_t)ctx->msg_queue.drops;
 	pthread_mutex_unlock(&ctx->msg_queue.lock);
 
 	pthread_mutex_lock(&ctx->stats.fps_lock);
@@ -1308,7 +1336,9 @@ int carlinkit_get_stats(struct carlinkit_ctx *ctx,
 		uint64_t elapsed = now - start_time;
 		if (elapsed > 0) {
 			stats->fps_average =
-				(ctx->stats.fps_total_frames * 1000) / elapsed;
+				(uint32_t)((ctx->stats.fps_total_frames *
+					    1000) /
+					   elapsed);
 		}
 	}
 	pthread_mutex_unlock(&ctx->stats.fps_lock);

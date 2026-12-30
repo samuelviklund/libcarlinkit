@@ -68,9 +68,21 @@ static void test_json_get_string_no_closing_quote(void)
 
 	TEST(json_get_string_no_closing_quote);
 	val = json_get_string("{\"name\":\"unterminated", "name");
-	/* Should still work — strchr finds end of string or NULL */
-	/* Depends on null termination; either a value or NULL is acceptable */
-	free(val); /* free(NULL) is safe */
+	ASSERT_NULL(val);
+	PASS();
+}
+
+/* A key that only occurs as text inside another value is not found */
+static void test_json_get_string_key_in_value(void)
+{
+	char *val;
+
+	TEST(json_get_string_key_in_value);
+	val = json_get_string("{\"title\":\"say \\\"name\\\":\\\"x\\\"\"}",
+			      "name");
+	ASSERT_NULL(val);
+	ASSERT_EQ(json_get_int("{\"title\":\"\\\"count\\\":7\"}", "count", -1),
+		  -1);
 	PASS();
 }
 
@@ -222,6 +234,7 @@ void test_json(void)
 	test_json_get_string_empty_value();
 	test_json_get_string_multiple_keys();
 	test_json_get_string_no_closing_quote();
+	test_json_get_string_key_in_value();
 	test_json_get_string_spaces_in_value();
 	test_json_get_string_empty_json();
 	test_json_get_string_escaped_quote();

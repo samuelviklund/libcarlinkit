@@ -66,7 +66,8 @@ void carlinkit_stats_video_frame(struct carlinkit_stats_internal *stats,
 	elapsed = now - stats->fps_last_time_ms;
 
 	if (elapsed >= CARLINKIT_FPS_WINDOW_MS) {
-		stats->fps_current = (stats->fps_frame_count * 1000) / elapsed;
+		stats->fps_current =
+			(uint32_t)((stats->fps_frame_count * 1000) / elapsed);
 		stats->fps_frame_count = 0;
 		stats->fps_last_time_ms = now;
 	}

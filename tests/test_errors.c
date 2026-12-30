@@ -44,7 +44,7 @@ static void test_version(void)
 	TEST(version_string);
 	ver = carlinkit_version();
 	ASSERT_NOT_NULL(ver);
-	ASSERT_TRUE(strlen(ver) >= 5); /* "0.4.0" */
+	ASSERT_TRUE(strlen(ver) >= 5); /* at least "0.0.0" */
 	PASS();
 }
 

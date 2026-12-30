@@ -52,21 +52,24 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       the repository: the test replays those in the directory that
       `CARLINKIT_RECORDINGS` names, and a made-up one in every run.
 - [ ] Replay only follows a session in which the phone connects during the
-      first wait. Recordings of a wireless pairing, a failed pairing or a
-      phone leaving need the replay to keep the recorded timing.
+      first wait. Recordings of a wireless pairing or a failed pairing need
+      the replay to keep the recorded timing and to follow the library
+      through a reset of the dongle. To be worked out against a real
+      recording of one, which there is none of yet.
 - [x] `carlinkit_record` also writes what the application was told, and
       the replay compares that in order, so a volume change that is lost or
       two audio commands that change places are noticed.
 - [x] Fuzz the reader's framing and resync: `tests/fuzz/fuzz_framing.c` runs
       the reader's own loop over transfers taken from the input.
-- [ ] ARM CI job, ideally 32-bit, or a test run on the Raspberry Pi.
+- [x] ARM CI job: the tests run on a 64-bit ARM runner. A 32-bit build is
+      still not tested anywhere.
 - [x] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and
       `MEDIA` messages (video and audio are covered).
 - [x] Check the bytes that `carlinkit_send_touch` writes; `test_touch.c`
       only tests `normalize_coord`.
-- [ ] Replace the tautological `json_get_string_no_closing_quote` test in
+- [x] Replace the tautological `json_get_string_no_closing_quote` test in
       `test_json.c`, which asserts nothing.
-- [ ] Threaded producer/consumer test on the queue.
+- [x] Threaded producer/consumer test on the queue.
 - [~] `lifecycle_tests` took 54 s and takes 32 s since the tests build the
       library with a shorter wait after the reset. What is left is spread
       over tests that wait out a timeout of their own.
@@ -120,15 +123,20 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 ## Backlog / Low
 
-- [ ] `.clang-tidy` (`clang-analyzer-*`, `bugprone-*`, `concurrency-*`)
-      and `CMAKE_EXPORT_COMPILE_COMMANDS`.
-- [ ] Consider `-Wconversion`/`-Wsign-conversion` given the wire byte-math.
-- [ ] Clang with `-Wpedantic` warns about `##__VA_ARGS__` in the logging
+- [x] `.clang-tidy` (`clang-analyzer-*`, `bugprone-*`, `concurrency-*`)
+      and `CMAKE_EXPORT_COMPILE_COMMANDS`. The file lists the checks that
+      are left out and why; with it `clang-tidy -p build src/*.c` is clean.
+      The examples and the tests have a shorter list of their own and are
+      clean under that. None of it is run in CI.
+- [x] `-Wconversion` and `-Wsign-conversion` are on for the library. The
+      tests and the examples are built without them.
+- [x] Clang with `-Wpedantic` warns about `##__VA_ARGS__` in the logging
       macros (`-Wgnu-zero-variadic-macro-arguments`).
-- [ ] `carlinkit_strerror` errno path assumes GNU `strerror_r`
-      (breaks on musl); rarely hit.
-- [ ] `json_get_string`: no internal length bound, and it matches the
-      key anywhere in the text, also inside a string value; safe only because
-      callers null-terminate.
-- [ ] CHANGELOG says "20 tests" where 19 are listed and the commit
-      says 21; stale "0.4.0" comment at `test_errors.c:47`.
+- [~] `carlinkit_strerror` no longer assumes the GNU `strerror_r`: it takes
+      whichever kind the C library declares. Not built against musl yet.
+- [ ] `json_get_string` and `json_get_int`: no internal length bound, so
+      they are safe only because callers null-terminate, and a key is also
+      found in an object inside the one that is asked about. Text inside a
+      string value is not taken for a key, which is tested.
+- [x] CHANGELOG says "20 tests" where 19 are listed; stale "0.4.0" comment
+      in `test_errors.c`.

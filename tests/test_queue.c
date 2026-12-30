@@ -2,6 +2,7 @@
 
 #include "test.h"
 #include "internal.h"
+#include <pthread.h>
 #include <stdlib.h>
 
 static void test_queue_push_pop(void)
@@ -259,6 +260,58 @@ static void test_queue_overflow_newest_retained(void)
 	PASS();
 }
 
+#define THREADED_MESSAGES 20000
+
+static void *producer_thread(void *arg)
+{
+	struct carlinkit_msg_queue *queue = arg;
+	struct carlinkit_msg msg = { 0 };
+	uint32_t i;
+
+	msg.type = CARLINKIT_MSG_COMMAND;
+	for (i = 1; i <= THREADED_MESSAGES; i++) {
+		msg.command = i;
+		carlinkit_queue_push(queue, &msg);
+	}
+	carlinkit_queue_close(queue);
+
+	return NULL;
+}
+
+/*
+ * One thread pushes while another pops.  What arrives is in order, and with
+ * what the full queue dropped it adds up to what was pushed.
+ */
+static void test_queue_threads(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg msg;
+	pthread_t producer;
+	uint32_t received = 0;
+	uint32_t last = 0;
+	bool in_order = true;
+
+	TEST(queue_threads);
+	carlinkit_queue_init(&queue);
+	pthread_create(&producer, NULL, producer_thread, &queue);
+
+	/* A closed queue hands out what it holds and then says so */
+	while (carlinkit_queue_pop(&queue, &msg, 1000) == CARLINKIT_OK) {
+		if (msg.type != CARLINKIT_MSG_COMMAND || msg.command <= last)
+			in_order = false;
+		last = msg.command;
+		received++;
+	}
+	pthread_join(producer, NULL);
+
+	ASSERT_TRUE(in_order);
+	ASSERT_EQ(last, THREADED_MESSAGES);
+	ASSERT_EQ(received + queue.drops, THREADED_MESSAGES);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
 void test_queue(void)
 {
 	test_queue_push_pop();
@@ -269,4 +322,5 @@ void test_queue(void)
 	test_queue_overflow_keeps_notifications();
 	test_queue_overflow_drops_audio_anywhere();
 	test_queue_free_pending();
+	test_queue_threads();
 }

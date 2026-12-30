@@ -25,10 +25,12 @@ extern int test_total;
 		printf("PASS\n"); \
 	} while (0)
 
-#define FAIL(fmt, ...)                                    \
-	do {                                              \
-		test_fail++;                              \
-		printf("FAIL: " fmt "\n", ##__VA_ARGS__); \
+#define FAIL(...)                    \
+	do {                         \
+		test_fail++;         \
+		printf("FAIL: ");    \
+		printf(__VA_ARGS__); \
+		printf("\n");        \
 	} while (0)
 
 #define ASSERT_EQ(a, b)                                         \

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.17.6
+
+### Bug Fixes
+
+- The messages logged when a thread or the stop pipe cannot be created take their text from `carlinkit_strerror()`. They used `strerror()`, which is not safe with several threads
+- `carlinkit_strerror()` works with either kind of `strerror_r()`. It assumed the one of glibc, so with another C library, such as musl, it would have returned a wrong pointer for a system error
+
+### Other Changes
+
+- The library is built with `-Wconversion` and `-Wsign-conversion`. The 18 places they pointed at now say what they convert; none of them was a fault
+- The logging macros no longer use `##__VA_ARGS__`, which clang's `-Wpedantic` warned about
+- `.clang-tidy` holds the checks the library is clean under, and every build writes `compile_commands.json` for it
+
+### Tests
+
+- A test with one thread pushing to the queue and one popping, and one for a key that only occurs as text inside a value. The test for an unterminated string now checks its result
+- CI builds and tests on 64-bit ARM as well, and uses the current versions of the checkout and upload actions
+
 ## 0.17.5
 
 ### Tests
@@ -462,7 +480,7 @@ All three were tested on hardware: Siri through the microphone, the key commands
 ### Improvements
 
 - Use `CARLINKIT_LOG_LEVEL` compile-time define as initial log level (makes `-DCARLINKIT_DEBUG=ON` work)
-- Add 20 tests for message processing: video (5), audio (7), and message dispatch (7)
+- Add 19 tests for message processing: video (5), audio (7), and message dispatch (7)
 - Add test for `json_get_string` with escaped backslashes
 
 ### Performance

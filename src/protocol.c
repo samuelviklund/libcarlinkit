@@ -109,6 +109,10 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 	uint8_t *buf;
 	int ret;
 
+	/* The length in the header is 32 bits wide */
+	if ((uint64_t)len > UINT32_MAX)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
 	if (total <= ctx->send_buf_size) {
 		/* Lock protects shared send_buf during both prep and write */
 		pthread_mutex_lock(&ctx->usb.write_lock);
@@ -116,7 +120,7 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 		buf = ctx->send_buf;
 		hdr = (struct carlinkit_header *)buf;
 		carlinkit_set_magic(hdr, CARLINKIT_MAGIC);
-		carlinkit_set_length(hdr, len);
+		carlinkit_set_length(hdr, (uint32_t)len);
 		carlinkit_set_type(hdr, type);
 
 		if (len > 0 && data)
@@ -135,7 +139,7 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 
 		hdr = (struct carlinkit_header *)buf;
 		carlinkit_set_magic(hdr, CARLINKIT_MAGIC);
-		carlinkit_set_length(hdr, len);
+		carlinkit_set_length(hdr, (uint32_t)len);
 		carlinkit_set_type(hdr, type);
 
 		if (len > 0 && data)
@@ -193,7 +197,7 @@ static int send_config_file(struct carlinkit_ctx *ctx, const char *filename,
 	offset = 0;
 
 	/* Write name length (including null terminator) */
-	name_len = htole32(filename_len);
+	name_len = htole32((uint32_t)filename_len);
 	memcpy(buf + offset, &name_len, 4);
 	offset += 4;
 
@@ -202,7 +206,7 @@ static int send_config_file(struct carlinkit_ctx *ctx, const char *filename,
 	offset += filename_len;
 
 	/* Write content length */
-	content_len = htole32(content_size);
+	content_len = htole32((uint32_t)content_size);
 	memcpy(buf + offset, &content_len, 4);
 	offset += 4;
 
@@ -224,7 +228,7 @@ static int send_config_file(struct carlinkit_ctx *ctx, const char *filename,
  * Send integer config value as file
  */
 static int send_config_int(struct carlinkit_ctx *ctx, const char *filename,
-			   int32_t value)
+			   uint32_t value)
 {
 	uint32_t le_value = htole32(value);
 	return send_config_file(ctx, filename, &le_value, sizeof(le_value));

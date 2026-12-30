@@ -480,7 +480,7 @@ char *json_get_string(const char *json, const char *key)
 	if (*end != '"')
 		return NULL;
 
-	value = strndup(start, end - start);
+	value = strndup(start, (size_t)(end - start));
 	if (value)
 		json_unescape(value);
 
@@ -1069,7 +1069,7 @@ static int read_buf_fill(struct read_buffer *rb, struct carlinkit_ctx *ctx,
 		if (ret < 0)
 			return ret;
 
-		rb->len += ret;
+		rb->len += (size_t)ret;
 	}
 
 	return 0;

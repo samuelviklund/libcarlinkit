@@ -200,7 +200,8 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 
 	ret = pthread_create(&w->thread, NULL, watcher_thread, w);
 	if (ret != 0) {
-		log_error("failed to create hotplug thread: %s", strerror(ret));
+		log_error("failed to create hotplug thread: %s",
+			  carlinkit_strerror(-ret));
 		libusb_hotplug_deregister_callback(w->usb_ctx, w->handle);
 		ret = CARLINKIT_ERR_THREAD;
 		goto err_free;

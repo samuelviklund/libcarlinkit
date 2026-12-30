@@ -396,7 +396,7 @@ int carlinkit_usb_read(struct carlinkit_usb *usb, uint8_t *data, size_t len,
 
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_in, data,
 				   (int)MIN(len, (size_t)INT_MAX), &transferred,
-				   timeout_ms);
+				   (unsigned int)timeout_ms);
 
 	/* The dongle halted the endpoint: resume, unless it keeps doing so */
 	if (ret == LIBUSB_ERROR_PIPE && usb->read_stalls < MAX_READ_STALLS) {
@@ -449,7 +449,7 @@ int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_out, (uint8_t *)data,
 				   (int)MIN(len, (size_t)INT_MAX), &transferred,
-				   timeout_ms);
+				   (unsigned int)timeout_ms);
 
 	if (ret == LIBUSB_ERROR_PIPE) {
 		log_warn("write endpoint stalled, clearing");

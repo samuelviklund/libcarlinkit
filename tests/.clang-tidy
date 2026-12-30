@@ -1,0 +1,10 @@
+# Examples and tests are held to less than the library: see ../.clang-tidy.
+# The tests read recordings that they trust, so the checks on streams and on
+# sizes read from a file are left out as well.
+Checks: >
+  -*,
+  clang-analyzer-*,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-unix.Stream,
+  -clang-analyzer-optin.taint.TaintedAlloc

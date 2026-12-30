@@ -71,13 +71,12 @@
 /*
  * Logging macros
  */
-#define log_at(level, fmt, ...) \
-	carlinkit_log_internal(level, __func__, fmt, ##__VA_ARGS__)
-#define log_error(...) log_at(CARLINKIT_LOG_ERROR, __VA_ARGS__)
-#define log_warn(...)  log_at(CARLINKIT_LOG_WARN, __VA_ARGS__)
-#define log_info(...)  log_at(CARLINKIT_LOG_INFO, __VA_ARGS__)
-#define log_debug(...) log_at(CARLINKIT_LOG_DEBUG, __VA_ARGS__)
-#define log_trace(...) log_at(CARLINKIT_LOG_TRACE, __VA_ARGS__)
+#define log_at(level, ...) carlinkit_log_internal(level, __func__, __VA_ARGS__)
+#define log_error(...)	   log_at(CARLINKIT_LOG_ERROR, __VA_ARGS__)
+#define log_warn(...)	   log_at(CARLINKIT_LOG_WARN, __VA_ARGS__)
+#define log_info(...)	   log_at(CARLINKIT_LOG_INFO, __VA_ARGS__)
+#define log_debug(...)	   log_at(CARLINKIT_LOG_DEBUG, __VA_ARGS__)
+#define log_trace(...)	   log_at(CARLINKIT_LOG_TRACE, __VA_ARGS__)
 
 void carlinkit_log_internal(enum carlinkit_log_level level, const char *func,
 			    const char *fmt, ...)
