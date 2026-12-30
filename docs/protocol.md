@@ -156,7 +156,9 @@ One point after another with no count before them, at most 5:
 
 The dongle's own application sends a finger that goes down or lifts in a
 message of its own, and for a move one message with every finger that is
-down, all with action 2. Sent like that, a pinch zooms in Google Maps and a
+down, all with action 2. The library takes any mix of actions, which is
+untested on the dongle, but refuses two points with the same finger number.
+Sent as the application does, a pinch zooms in Google Maps and a
 twist turns the map in Apple Maps. Apple Maps did not zoom on a pinch (iOS
 27). The dongle's application uses this message for HiCar phones only, and
 the single touch above for CarPlay.

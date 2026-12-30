@@ -725,22 +725,54 @@ static uint32_t last_message(uint8_t *buf, size_t size, size_t payload_len)
 static void test_input_bytes(void)
 {
 	static const uint8_t pcm[4] = { 1, 2, 3, 4 };
-	static const struct carlinkit_touch_point points[] = {
-		{ .id = 7, .x = 400, .y = 240, .action = CARLINKIT_TOUCH_DOWN },
-		{ .id = 8, .x = 900, .y = 0, .action = CARLINKIT_TOUCH_MOVE },
-		{ .id = 9, .x = 200, .y = 120, .action = CARLINKIT_TOUCH_UP },
-	};
-	static const uint32_t multitouch[] = {
-		0x3F000000, 0x3F000000, 1, 7, /* 0.5, 0.5, down */
-		0x3F800000, 0x00000000, 2, 8, /* 1.0, 0.0, move */
-		0x3E800000, 0x3E800000, 0, 9, /* 0.25, 0.25, up */
+	/* Two fingers: each goes down alone, both move, each lifts alone */
+	static const struct {
+		size_t count;
+		struct carlinkit_touch_point points[2];
+		uint32_t wire[8]; /* x and y as float bits, action, id */
+	} gesture[] = {
+		{ 1,
+		  { { .id = 0,
+		      .x = 400,
+		      .y = 240,
+		      .action = CARLINKIT_TOUCH_DOWN } },
+		  { 0x3F000000, 0x3F000000, 1, 0 } },
+		{ 1,
+		  { { .id = 1,
+		      .x = 200,
+		      .y = 120,
+		      .action = CARLINKIT_TOUCH_DOWN } },
+		  { 0x3E800000, 0x3E800000, 1, 1 } },
+		{ 2,
+		  { { .id = 0,
+		      .x = 900,
+		      .y = 0,
+		      .action = CARLINKIT_TOUCH_MOVE },
+		    { .id = 1,
+		      .x = 0,
+		      .y = 480,
+		      .action = CARLINKIT_TOUCH_MOVE } },
+		  { 0x3F800000, 0x00000000, 2, 0, 0x00000000, 0x3F800000, 2,
+		    1 } },
+		{ 1,
+		  { { .id = 1,
+		      .x = 0,
+		      .y = 480,
+		      .action = CARLINKIT_TOUCH_UP } },
+		  { 0x00000000, 0x3F800000, 0, 1 } },
+		{ 1,
+		  { { .id = 0,
+		      .x = 800,
+		      .y = 0,
+		      .action = CARLINKIT_TOUCH_UP } },
+		  { 0x3F800000, 0x00000000, 0, 0 } },
 	};
 	struct carlinkit_touch_point six[6];
 	struct carlinkit_touch_point bad = { .action = 0 };
 	struct carlinkit_ctx *ctx;
 	uint8_t buf[128];
 	uint8_t *payload = buf + sizeof(struct carlinkit_header);
-	size_t i;
+	size_t i, j;
 
 	TEST(input_bytes);
 	ctx = connect_ctx(0);
@@ -765,16 +797,27 @@ static void test_input_bytes(void)
 	ASSERT_EQ(le32_at(payload, 12), 0);
 
 	/* Multi-touch: 16 bytes a point and no count */
-	ASSERT_EQ(carlinkit_send_multitouch(ctx, points, 3), CARLINKIT_OK);
-	ASSERT_EQ(last_message(buf, sizeof(buf), sizeof(multitouch)), 0x17);
-	for (i = 0; i < sizeof(multitouch) / sizeof(multitouch[0]); i++)
-		ASSERT_EQ(le32_at(payload, i * 4), multitouch[i]);
+	for (i = 0; i < sizeof(gesture) / sizeof(gesture[0]); i++) {
+		ASSERT_EQ(carlinkit_send_multitouch(ctx, gesture[i].points,
+						    gesture[i].count),
+			  CARLINKIT_OK);
+		ASSERT_EQ(last_message(buf, sizeof(buf), gesture[i].count * 16),
+			  0x17);
+		for (j = 0; j < gesture[i].count * 4; j++)
+			ASSERT_EQ(le32_at(payload, j * 4), gesture[i].wire[j]);
+	}
 
+	/* At most five fingers, each with its own id and a touch action */
 	memset(six, 0, sizeof(six));
-	for (i = 0; i < 6; i++)
-		six[i].action = CARLINKIT_TOUCH_DOWN;
+	for (i = 0; i < 6; i++) {
+		six[i].id = (uint32_t)i;
+		six[i].action = CARLINKIT_TOUCH_MOVE;
+	}
 	ASSERT_EQ(carlinkit_send_multitouch(ctx, six, 5), CARLINKIT_OK);
 	ASSERT_EQ(carlinkit_send_multitouch(ctx, six, 6),
+		  CARLINKIT_ERR_INVALID_PARAM);
+	six[4].id = 0;
+	ASSERT_EQ(carlinkit_send_multitouch(ctx, six, 5),
 		  CARLINKIT_ERR_INVALID_PARAM);
 	ASSERT_EQ(carlinkit_send_multitouch(ctx, &bad, 1),
 		  CARLINKIT_ERR_INVALID_PARAM);

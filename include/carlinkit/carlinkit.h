@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 15
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_PATCH 2
 
 /*
  * Error codes
@@ -572,7 +572,7 @@ CARLINKIT_API int carlinkit_send_touch(struct carlinkit_ctx *ctx, uint32_t x,
 
 /*
  * A finger that goes down or lifts is sent alone.  A move sends every finger
- * that is down, at most 5.
+ * that is down, at most 5.  Each finger has its own id.
  */
 CARLINKIT_API int
 carlinkit_send_multitouch(struct carlinkit_ctx *ctx,

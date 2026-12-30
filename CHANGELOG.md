@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.15.2
+
+### Bug Fixes
+
+- `carlinkit_send_multitouch()` returns `CARLINKIT_ERR_INVALID_PARAM` for two points with the same finger id
+
+### Examples
+
+- `carlinkit_player` keeps running when the connection is lost while `carlinkit_start()` is still trying. It closed its window, which stopped the library before it could connect again
+
+### Tests
+
+- The multi-touch byte test sends fingers as the header says they must be sent: each going down or lifting alone, and both in a move
+
 ## 0.15.1
 
 ### Bug Fixes

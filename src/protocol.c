@@ -546,7 +546,7 @@ int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 {
 	struct carlinkit_multitouch_point pts[CARLINKIT_MULTITOUCH_MAX_POINTS];
 	uint32_t action;
-	size_t i;
+	size_t i, j;
 
 	if (!ctx || !points || count == 0 ||
 	    count > CARLINKIT_MULTITOUCH_MAX_POINTS)
@@ -558,6 +558,12 @@ int carlinkit_send_multitouch(struct carlinkit_ctx *ctx,
 	for (i = 0; i < count; i++) {
 		if (!multitouch_action(points[i].action, &action))
 			return CARLINKIT_ERR_INVALID_PARAM;
+
+		/* Each finger once */
+		for (j = 0; j < i; j++) {
+			if (points[j].id == points[i].id)
+				return CARLINKIT_ERR_INVALID_PARAM;
+		}
 
 		pts[i].x = unit_coord(points[i].x, ctx->config.display.width);
 		pts[i].y = unit_coord(points[i].y, ctx->config.display.height);

@@ -62,6 +62,9 @@ struct player {
 	Uint64 last_touch_move_ns;
 	struct finger fingers[MAX_FINGERS];
 	bool pinching; /* the mouse went down with Ctrl held */
+
+	/* carlinkit_start() has not returned yet */
+	SDL_AtomicInt starting;
 	uint32_t width;
 	uint32_t height;
 
@@ -317,9 +320,16 @@ static void on_disconnect(struct carlinkit_ctx *ctx,
 {
 	const char *reason_names[] = { "User", "USB Error", "Timeout",
 				       "Protocol", "Unplugged" };
+	struct player *player = user;
 
 	(void)ctx;
-	(void)user;
+
+	/* While it starts, the library tries again by itself */
+	if (SDL_GetAtomicInt(&player->starting)) {
+		printf("Connection lost (%s), retrying...\n",
+		       reason_names[reason]);
+		return;
+	}
 
 	printf("Disconnected: %s\n", reason_names[reason]);
 	push_event(SDL_EVENT_QUIT);
@@ -328,7 +338,9 @@ static void on_disconnect(struct carlinkit_ctx *ctx,
 /*
  * Connecting and starting can take a minute, so they run on their own thread
  * and the window stays responsive.  carlinkit_disconnect() cancels them.
- * Returns the exit status of the program.
+ * If the connection is lost while starting, the library tries again and what
+ * carlinkit_start() returns tells how it went.  Returns the exit status of the
+ * program.
  */
 static int connect_thread(void *data)
 {
@@ -339,7 +351,9 @@ static int connect_thread(void *data)
 	ret = carlinkit_connect(player->ctx);
 	if (ret == CARLINKIT_OK) {
 		printf("Connected, waiting for a phone...\n");
+		SDL_SetAtomicInt(&player->starting, 1);
 		ret = carlinkit_start(player->ctx, &player->callbacks);
+		SDL_SetAtomicInt(&player->starting, 0);
 	}
 
 	if (ret == CARLINKIT_OK) {
