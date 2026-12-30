@@ -212,6 +212,10 @@ struct carlinkit_ctx {
 	bool async_mode;
 	struct carlinkit_callbacks callbacks;
 
+	/* Trace; protected by state_lock */
+	carlinkit_trace_cb trace_cb;
+	void *trace_user;
+
 	/* Sync mode */
 	struct carlinkit_msg_queue msg_queue;
 
@@ -242,6 +246,8 @@ int carlinkit_send_header(struct carlinkit_ctx *ctx, uint32_t type,
 			  uint32_t length);
 int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 			   const uint8_t *data, size_t len);
+void carlinkit_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
+		     const uint8_t *payload, size_t len);
 
 /*
  * Initialization sequence

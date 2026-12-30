@@ -22,10 +22,10 @@ add_executable(carlinkit_lifecycle_tests
     test_lifecycle.c
     test_framing.c
     test_session.c
+    test_replay.c
     fake_usb.c
 )
 target_link_libraries(carlinkit_lifecycle_tests PRIVATE carlinkit_testlib)
-
 # Register with ctest
 enable_testing()
 add_test(NAME unit_tests COMMAND carlinkit_tests)

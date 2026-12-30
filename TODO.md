@@ -45,10 +45,15 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       with and without them reached 356, 361 and 360 coverage points against
       341, 354 and 361. The same for the JSON fuzzer made no difference, so
       it has none.
-- [ ] Replay recorded sessions in the tests: record what the dongle and the
-      library send in a real session, with identifiers and media removed,
-      feed what the dongle sent through the fake USB, and check the
-      callbacks and what the library writes.
+- [x] Replay recorded sessions in the tests. `carlinkit_record` writes what
+      the dongle and the library send in a real session, and `test_replay.c`
+      feeds what the dongle sent through the fake USB and checks the
+      callbacks and what the library writes. Recordings stay out of the
+      repository: the test replays those in the directory that
+      `CARLINKIT_RECORDINGS` names, and CI has none.
+- [ ] Replay only follows a session in which the phone connects during the
+      first wait. Recordings of a wireless pairing, a failed pairing or a
+      phone leaving need the replay to keep the recorded timing.
 - [ ] Fuzz the reader's framing and resync through the fake USB.
 - [ ] ARM CI job, ideally 32-bit, or a test run on the Raspberry Pi.
 - [ ] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and

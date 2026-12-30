@@ -1269,6 +1269,9 @@ void *carlinkit_reader_thread(void *arg)
 			}
 		}
 
+		carlinkit_trace(ctx, false, carlinkit_get_type(&hdr), payload,
+				msg_len);
+
 		/* Process message — pass NULL when there is no payload
 		 * so handlers don't read stale data from a prior msg */
 		ret = carlinkit_process_message(ctx, &hdr,

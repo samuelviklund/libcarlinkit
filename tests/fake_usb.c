@@ -17,7 +17,7 @@
 #include "fake_usb.h"
 #include "internal.h"
 
-#define MAX_CHUNKS  64
+#define MAX_CHUNKS  4096
 #define PACKET_SIZE 512
 #define MAX_HANDLES 128
 #define WRITE_US    2000
@@ -173,6 +173,29 @@ size_t fake_usb_last_write(void *data, size_t size)
 	pthread_mutex_lock(&write_lock);
 	if (write_count > 0)
 		len = copy_write((write_count - 1) % MAX_WRITES, data, size);
+	pthread_mutex_unlock(&write_lock);
+
+	return len;
+}
+
+size_t fake_usb_write_count(void)
+{
+	size_t count;
+
+	pthread_mutex_lock(&write_lock);
+	count = write_count;
+	pthread_mutex_unlock(&write_lock);
+
+	return count;
+}
+
+size_t fake_usb_write_at(size_t index, void *data, size_t size)
+{
+	size_t len = 0;
+
+	pthread_mutex_lock(&write_lock);
+	if (index < write_count && write_count - index <= MAX_WRITES)
+		len = copy_write(index % MAX_WRITES, data, size);
 	pthread_mutex_unlock(&write_lock);
 
 	return len;

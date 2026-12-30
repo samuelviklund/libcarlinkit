@@ -48,6 +48,24 @@
 #define CARLINKIT_MEDIA_DELAY_MS 300
 
 /*
+ * Hand a message to the trace callback, if there is one
+ */
+void carlinkit_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
+		     const uint8_t *payload, size_t len)
+{
+	carlinkit_trace_cb cb;
+	void *user;
+
+	pthread_mutex_lock(&ctx->state_lock);
+	cb = ctx->trace_cb;
+	user = ctx->trace_user;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	if (cb)
+		cb(ctx, to_dongle, type, len > 0 ? payload : NULL, len, user);
+}
+
+/*
  * Send message header
  */
 int carlinkit_send_header(struct carlinkit_ctx *ctx, uint32_t type,
@@ -70,6 +88,8 @@ int carlinkit_send_header(struct carlinkit_ctx *ctx, uint32_t type,
 		carlinkit_stats_usb_write_error(&ctx->stats);
 		return ret;
 	}
+
+	carlinkit_trace(ctx, true, type, NULL, 0);
 
 	return CARLINKIT_OK;
 }
@@ -134,6 +154,8 @@ int carlinkit_send_message(struct carlinkit_ctx *ctx, uint32_t type,
 		carlinkit_stats_usb_write_error(&ctx->stats);
 		return ret;
 	}
+
+	carlinkit_trace(ctx, true, type, data, data ? len : 0);
 
 	return CARLINKIT_OK;
 }

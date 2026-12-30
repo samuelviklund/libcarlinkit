@@ -61,6 +61,12 @@ The tests use a fake USB layer and need no dongle:
 ctest --test-dir build --output-on-failure
 ```
 
+To replay recordings made with `carlinkit_record`, name their directory. Each is read back in through the fake dongle, and the test checks that the library sends what it sent then:
+
+```bash
+CARLINKIT_RECORDINGS=~/recordings build/tests/carlinkit_lifecycle_tests
+```
+
 ### Examples
 
 Built into `build/examples`:
@@ -68,6 +74,7 @@ Built into `build/examples`:
 - `carlinkit_simple` - connect and print what the dongle reports
 - `carlinkit_player` - show the video, play the audio, and send the mouse as touch, a drag with Ctrl held as a two-finger pinch, the fingers on a touchscreen as multi-touch, and the arrow keys, Enter, Escape, H and Space as key commands. Only built when SDL3 and FFmpeg (libavcodec) are installed
 - `carlinkit_dump` - write the video and audio to files
+- `carlinkit_record` - write every message that crosses USB to a text file, with video, audio and album covers cut down to their headers and what could name a phone replaced. Read the file before sharing it: media information, such as the title of a song, is kept
 - `carlinkit_dongle_info` - print the dongle's information
 - `carlinkit_reconnect_test` - repeat connect and disconnect
 
@@ -313,6 +320,23 @@ carlinkit_set_log_callback(my_log, NULL);
 The log names the dongle's Bluetooth and WiFi, and at debug level it shows the
 payload of messages the library does not know, which can hold the names and
 addresses of phones. Check a log before sharing it.
+
+### Trace
+
+```c
+/* Every message that crosses USB, in both directions */
+void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
+	      const uint8_t *payload, size_t len, void *user)
+{
+	printf("%c 0x%02x %zu bytes\n", to_dongle ? '>' : '<', type, len);
+}
+carlinkit_set_trace_callback(ctx, on_trace, NULL);
+```
+
+The callback runs on the thread that sent or read the message and must not
+call the library. The payloads hold what the phone shows and plays, and the
+names and addresses of phones. [docs/protocol.md](docs/protocol.md) describes
+the messages.
 
 ### Touch Events
 

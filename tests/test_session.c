@@ -882,6 +882,76 @@ static void test_names_sent(void)
 	PASS();
 }
 
+/* What the trace callback saw */
+static atomic_int trace_sent;
+static atomic_int trace_open_len;
+static atomic_int trace_heartbeats;
+static atomic_int trace_phone;
+
+static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
+		     const uint8_t *payload, size_t len, void *user)
+{
+	if (user != &trace_sent)
+		return;
+
+	if (to_dongle) {
+		atomic_fetch_add(&trace_sent, 1);
+		if (type == CARLINKIT_WIRE_OPEN)
+			atomic_store(&trace_open_len, (int)len);
+		if (type == CARLINKIT_WIRE_HEARTBEAT && !payload && len == 0)
+			atomic_fetch_add(&trace_heartbeats, 1);
+	} else if (type == CARLINKIT_WIRE_PLUGGED && len == 4) {
+		atomic_store(&trace_phone, (int)le32_at(payload, 0));
+	}
+}
+
+/* The trace callback gets what is sent and what is read */
+static void test_trace(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int sent;
+
+	TEST(trace);
+	atomic_store(&trace_sent, 0);
+	atomic_store(&trace_open_len, 0);
+	atomic_store(&trace_heartbeats, 0);
+	atomic_store(&trace_phone, 0);
+
+	ASSERT_EQ(carlinkit_set_trace_callback(NULL, on_trace, NULL),
+		  CARLINKIT_ERR_INVALID_PARAM);
+
+	ctx = connect_ctx(3000);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_set_trace_callback(ctx, on_trace, &trace_sent),
+		  CARLINKIT_OK);
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(300000);
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
+	pthread_join(thread, NULL);
+	ASSERT_EQ(start_result, CARLINKIT_OK);
+
+	ASSERT_EQ(atomic_load(&trace_open_len),
+		  (int)sizeof(struct carlinkit_config_payload));
+	ASSERT_EQ(atomic_load(&trace_phone), CARLINKIT_PHONE_WIRE_CARPLAY);
+
+	/* A message without a payload: NULL and no length */
+	ASSERT_EQ(carlinkit_send_heartbeat(ctx), CARLINKIT_OK);
+	ASSERT_TRUE(atomic_load(&trace_heartbeats) > 0);
+
+	/* Turned off, nothing more arrives */
+	ASSERT_EQ(carlinkit_set_trace_callback(ctx, NULL, NULL), CARLINKIT_OK);
+	carlinkit_stop(ctx);
+	sent = atomic_load(&trace_sent);
+	ASSERT_EQ(carlinkit_send_command(ctx, CARLINKIT_CMD_HOME),
+		  CARLINKIT_OK);
+	ASSERT_EQ(atomic_load(&trace_sent), sent);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 /* The side of the driver's seat: 0 for the left, 1 for the right */
 static void test_hand_drive_sent(void)
 {
@@ -974,5 +1044,6 @@ void test_session(void)
 	test_input_bytes();
 	test_names_sent();
 	test_hand_drive_sent();
+	test_trace();
 	test_endpoint_interfaces();
 }

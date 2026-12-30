@@ -26,6 +26,8 @@ Two limits of the labels:
 
 A protocol change is not finished until this file is updated.
 
+`carlinkit_record` in `examples` writes the messages of a session to a file.
+
 ## Tested hardware
 
 | Dongle | USB ID | Firmware | Phone |
@@ -185,9 +187,9 @@ not been tried.
 
 | Type | Meaning | What the library does | Known |
 | --- | --- | --- | --- |
-| 0x01 | the dongle's Open | logs it | |
+| 0x01 | the dongle's Open: the seven u32 the library sent, back unchanged | logs it | hw |
 | 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as a phone of no supported kind, and ends the wait for a phone all the same. What follows the u32 is ignored: node-CarPlay reads a second u32 it calls `wifi` | hw for 3 |
-| 0x03 | phase | logs it | |
+| 0x03 | phase, a u32: 8 arrived once CarPlay was up | logs it | hw |
 | 0x04 | the phone is gone | `on_phone` with none | hw |
 | 0x06 | video | `on_video`, see below | hw |
 | 0x07 | audio | `on_audio`, `on_audio_command`, `on_audio_volume`, see below | hw |
@@ -196,7 +198,7 @@ not been tried.
 | 0x0D | the dongle's Bluetooth name, text | `on_dongle_info` | hw |
 | 0x0E | the dongle's WiFi name, text | `on_dongle_info` | hw |
 | 0x12 | the phones the dongle is paired with | logs how many | hw |
-| 0x19 | the dongle's settings | logs it | |
+| 0x19 | JSON from the dongle, see below | logs that it came | hw |
 | 0x23 | a wireless attempt begins; the phone's address | keeps waiting for the phone | hw |
 | 0x24 | Bluetooth is up; the phone's address | keeps waiting for the phone | hw |
 | 0x25 | the wireless attempt ended, no payload | stops the longer wait | hw |
@@ -205,6 +207,14 @@ not been tried.
 
 Any other type is logged at debug level with the start of its payload. 0x26
 arrives empty during the start; see [Open questions](#open-questions).
+
+The tested dongle sends 0x19 three times in a wired session. During the start
+it describes itself: `uuid`, `MFD`, `boxType`, `OemName`, `productType`,
+`HiCar`, `hwVersion`, `WiFiChannel`, `CusCode`, `ChannelList` and `DevList`,
+the phones it is paired with, each with `id` (its Bluetooth address), `type`,
+`name` and `index`. With a phone it sends `MDLinkType`, `MDModel`,
+`MDOSVersion`, `MDLinkVersion`, `btMacAddr`, `btName` and `cpuTemp`, first
+with only the link type filled in and again when the phone is known.
 
 After a name was set with 0x0D or 0x0E, the dongle sends the same type back
 with the new name.
@@ -274,6 +284,7 @@ Received:
 | Value | Meaning | Known |
 | --- | --- | --- |
 | 3 | the user chose the car's icon: show the host's own screen | host |
+| 4 | about two seconds after a phone on a cable connects, with 20 more bytes: the phone's Bluetooth address as text, then zeros. The library reads the u32 only | hw |
 | 7, 1000, 1001 | sent by the dongle during the start | hw |
 | 1003 | looking for a phone | hw |
 | 1004 | found one; also arrives when nothing connects | hw |

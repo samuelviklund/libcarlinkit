@@ -43,6 +43,12 @@ size_t fake_usb_last_write(void *data, size_t size);
  */
 size_t fake_usb_find_write(uint32_t type, void *data, size_t size);
 
+/* The number of writes since the device was opened */
+size_t fake_usb_write_count(void);
+
+/* The same for the write with this number, counted from 0 */
+size_t fake_usb_write_at(size_t index, void *data, size_t size);
+
 /* The same for the last message that writes the file with this path */
 size_t fake_usb_find_file(const char *path, void *data, size_t size);
 

@@ -29,7 +29,7 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 16
+#define CARLINKIT_VERSION_MINOR 17
 #define CARLINKIT_VERSION_PATCH 0
 
 /*
@@ -466,6 +466,25 @@ CARLINKIT_API void carlinkit_set_log_level(enum carlinkit_log_level level);
 CARLINKIT_API enum carlinkit_log_level carlinkit_get_log_level(void);
 CARLINKIT_API void carlinkit_set_log_callback(carlinkit_log_cb callback,
 					      void *user);
+
+/*
+ * Trace
+ *
+ * The callback gets every message that crosses USB: each one the library has
+ * sent (to_dongle), and each one it reads, before it is handled.  payload is
+ * NULL for a message without one, and only valid until the callback returns.
+ * The callback runs on the thread that sent the message or on the thread that
+ * reads, and must not call the library.  NULL turns it off.
+ *
+ * Payloads are not for sharing unread: they hold what the phone shows and
+ * plays, and the names and addresses of phones.
+ */
+typedef void (*carlinkit_trace_cb)(struct carlinkit_ctx *ctx, bool to_dongle,
+				   uint32_t type, const uint8_t *payload,
+				   size_t len, void *user);
+CARLINKIT_API int carlinkit_set_trace_callback(struct carlinkit_ctx *ctx,
+					       carlinkit_trace_cb callback,
+					       void *user);
 
 /*
  * Hotplug detection

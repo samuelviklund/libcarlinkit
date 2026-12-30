@@ -12,6 +12,10 @@ target_link_libraries(carlinkit_dump PRIVATE carlinkit)
 add_executable(carlinkit_dongle_info dongle_info.c)
 target_link_libraries(carlinkit_dongle_info PRIVATE carlinkit)
 
+# Record - write the messages of a session to a file
+add_executable(carlinkit_record record.c)
+target_link_libraries(carlinkit_record PRIVATE carlinkit)
+
 # Reconnect test - stress test for connect/disconnect cycles
 add_executable(carlinkit_reconnect_test reconnect_test.c)
 target_link_libraries(carlinkit_reconnect_test PRIVATE carlinkit)

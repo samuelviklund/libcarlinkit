@@ -696,6 +696,23 @@ enum carlinkit_phone_type carlinkit_get_phone_type(struct carlinkit_ctx *ctx)
 }
 
 /*
+ * Set the trace callback
+ */
+int carlinkit_set_trace_callback(struct carlinkit_ctx *ctx,
+				 carlinkit_trace_cb callback, void *user)
+{
+	if (!ctx)
+		return CARLINKIT_ERR_INVALID_PARAM;
+
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->trace_cb = callback;
+	ctx->trace_user = user;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return CARLINKIT_OK;
+}
+
+/*
  * Get dongle info
  */
 int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,

@@ -1,9 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
+
+### New Features
+
+- `carlinkit_set_trace_callback()` hands every message that crosses USB to the application, those sent and those read, as they are
+
+### Examples
+
+- `carlinkit_record` writes the messages of a session to a text file. Unless `-a` is given, video, audio and album covers are cut down to their headers, and what could name a phone is replaced
+
+### Documentation
+
+- `docs/protocol.md` describes what a recorded session showed: the dongle's own settings message, its copy of Open, the phase message, and command 4 with the phone's Bluetooth address
+
+### Other Changes
+
+- The SONAME is now `libcarlinkit.so.0.17`
 
 ### Tests
 
+- The lifecycle tests replay the recordings in the directory that `CARLINKIT_RECORDINGS` names through the fake USB, and check what the application is told and that the library sends what it sent in each recording. No recording is part of the repository
 - The message fuzzer starts from an example of each kind of message, in `tests/fuzz/corpus/process`, in CI as well
 
 ## 0.16.0
