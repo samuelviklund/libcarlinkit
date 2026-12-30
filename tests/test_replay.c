@@ -28,6 +28,9 @@
 
 #define WAIT_MS 10000
 
+/* Messages before the last one of a session with a long ending */
+#define LONG_ENDING 16000
+
 enum line_kind {
 	TO_DONGLE,
 	FROM_DONGLE,
@@ -56,6 +59,7 @@ struct events {
 static struct message *sent;
 static size_t sent_count;
 static struct events recorded;
+static int recorded_incoming;
 static int recorded_videos;
 static enum carlinkit_phone_type recorded_phone;
 
@@ -69,6 +73,9 @@ static struct events told;
 static atomic_int told_count;
 static atomic_int phone_type;
 static atomic_int video_frames;
+
+/* The messages from the dongle that the reader has taken */
+static atomic_int read_count;
 
 static void add_event(struct events *events, char *line)
 {
@@ -105,6 +112,19 @@ static void on_event(struct event_log *log, const char *text)
 }
 
 static struct event_log event_log = { .line = on_event };
+
+static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
+		     const uint8_t *payload, size_t len, void *user)
+{
+	(void)ctx;
+	(void)type;
+	(void)payload;
+	(void)len;
+	(void)user;
+
+	if (!to_dongle)
+		atomic_fetch_add(&read_count, 1);
+}
 
 static int hex_digit(int c)
 {
@@ -221,6 +241,7 @@ static bool scan_recording(const char *path)
 	struct message msg;
 	int ret;
 
+	recorded_incoming = 0;
 	recorded_videos = 0;
 	recorded_phone = CARLINKIT_PHONE_NONE;
 
@@ -244,6 +265,7 @@ static bool scan_recording(const char *path)
 			continue;
 		}
 
+		recorded_incoming++;
 		if (msg.type == CARLINKIT_WIRE_VIDEO)
 			recorded_videos++;
 		if (msg.type == CARLINKIT_WIRE_UNPLUGGED)
@@ -429,7 +451,7 @@ static bool wait_for(atomic_int *value, int wanted)
 	int waited_ms;
 
 	for (waited_ms = 0; waited_ms < WAIT_MS; waited_ms += 10) {
-		if (atomic_load(value) == wanted)
+		if (atomic_load(value) >= wanted)
 			return true;
 		usleep(10000);
 	}
@@ -464,7 +486,11 @@ static bool events_match(void)
 	return true;
 }
 
-static void replay(char *path)
+/*
+ * Replay a recording.  Returns NULL if the library did what it did then, or
+ * what was different.
+ */
+static const char *replay_session(char *path)
 {
 	struct carlinkit_callbacks callbacks = { 0 };
 	struct carlinkit_config config;
@@ -477,51 +503,86 @@ static void replay(char *path)
 	bool same_events;
 	int started;
 
-	ASSERT_TRUE(scan_recording(path));
-
+	free_sent();
 	free_events(&told);
+	if (!scan_recording(path))
+		return "the recording cannot be read";
+
 	atomic_store(&told_count, 0);
 	atomic_store(&phone_type, -1);
 	atomic_store(&video_frames, 0);
+	atomic_store(&read_count, 0);
 	atomic_store(&feed_stop, false);
 	atomic_store(&feed_failed, false);
 
 	recorded_config(&config);
-	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	if (carlinkit_init() != CARLINKIT_OK)
+		return "the library cannot be set up";
 	ctx = carlinkit_ctx_new(&config);
-	ASSERT_NOT_NULL(ctx);
-	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	if (!ctx ||
+	    carlinkit_set_trace_callback(ctx, on_trace, NULL) != CARLINKIT_OK ||
+	    carlinkit_connect(ctx) != CARLINKIT_OK) {
+		carlinkit_ctx_free(ctx);
+		carlinkit_exit();
+		return "the dongle cannot be connected to";
+	}
 
 	/* Everything up to the join runs whatever happens, so that the
-	 * thread never outlives the test */
+	 * thread never outlives the test.  The whole recording is waited
+	 * for: a message near its end may be one that tells the application
+	 * something it was not told then. */
 	event_callbacks(&callbacks, &event_log);
 	pthread_create(&feeder, NULL, feed_thread, path);
 	started = carlinkit_start(ctx, &callbacks);
 	complete = started == CARLINKIT_OK &&
+		   wait_for(&read_count, recorded_incoming) &&
 		   wait_for(&video_frames, recorded_videos) &&
 		   (recorded.count == 0 ||
 		    wait_for(&told_count, (int)recorded.count));
 	phone = carlinkit_get_phone_type(ctx);
-	carlinkit_get_stats(ctx, &stats);
 	atomic_store(&feed_stop, true);
 	pthread_join(feeder, NULL);
 
-	/* A recording ends with the disconnect */
+	/* A recording ends with the disconnect, which waits for the reader
+	 * to be done with the last message */
 	carlinkit_disconnect(ctx);
+	carlinkit_get_stats(ctx, &stats);
 	matched = writes_match();
 	same_events = events_match();
 	carlinkit_ctx_free(ctx);
 	carlinkit_exit();
 
-	ASSERT_EQ(started, CARLINKIT_OK);
-	ASSERT_TRUE(!atomic_load(&feed_failed));
-	ASSERT_TRUE(complete);
-	ASSERT_EQ(atomic_load(&phone_type), (int)recorded_phone);
-	ASSERT_EQ(phone, recorded_phone);
-	ASSERT_EQ(stats.protocol_errors, 0);
-	ASSERT_EQ(stats.usb_read_errors, 0);
-	ASSERT_TRUE(same_events);
-	ASSERT_TRUE(matched);
+	if (started != CARLINKIT_OK)
+		return "the session did not start";
+	if (atomic_load(&feed_failed))
+		return "the recording cannot be read";
+	if (!complete) {
+		printf("(%d of %d messages read, %d of %zu events) ",
+		       atomic_load(&read_count), recorded_incoming,
+		       atomic_load(&told_count), recorded.count);
+		return "the replay did not reach the end";
+	}
+	if (atomic_load(&phone_type) != (int)recorded_phone ||
+	    phone != recorded_phone)
+		return "another phone";
+	if (stats.protocol_errors != 0 || stats.usb_read_errors != 0)
+		return "errors were counted";
+	if (!same_events)
+		return "the application was told something else";
+	if (!matched)
+		return "the library sent something else";
+
+	return NULL;
+}
+
+static void replay(char *path)
+{
+	const char *different = replay_session(path);
+
+	if (different) {
+		FAIL("%s", different);
+		return;
+	}
 	PASS();
 }
 
@@ -549,11 +610,85 @@ static void replay_directory(const char *dir_path)
 		printf("  %-50s ", entry->d_name);
 		snprintf(path, sizeof(path), "%s/%s", dir_path, entry->d_name);
 		replay(path);
-		free_sent();
-		free_events(&told);
 	}
 
 	closedir(dir);
+}
+
+/*
+ * Write a copy of the made-up session in which the dongle, before the
+ * disconnect that ends it, sends many messages that the application is told
+ * nothing about and then a command.  Returns false if that cannot be done.
+ */
+static bool write_long_ending(const char *path, bool with_event)
+{
+	FILE *in = fopen(RECORDINGS_DIR "/wired_start.rec", "r");
+	FILE *out = fopen(path, "w");
+	char *line = NULL;
+	char *last = NULL;
+	size_t size = 0;
+	bool done = false;
+	int i;
+
+	if (!in || !out)
+		goto out;
+
+	while (getline(&line, &size, in) > 0) {
+		if (last)
+			fputs(last, out);
+		free(last);
+		last = strdup(line);
+		if (!last)
+			goto out;
+	}
+	if (!last)
+		goto out;
+
+	/* 0x26 is a message the library does nothing with */
+	for (i = 0; i < LONG_ENDING; i++)
+		fputs("0 < 26 0\n", out);
+	fprintf(out, "0 < %x 4 %02x000000\n", CARLINKIT_WIRE_COMMAND,
+		CARLINKIT_CMD_MIC);
+	if (with_event)
+		fprintf(out, "0 = command %d\n", CARLINKIT_CMD_MIC);
+	fputs(last, out);
+	done = !ferror(out);
+out:
+	free(line);
+	free(last);
+	if (in)
+		fclose(in);
+	if (out && fclose(out) != 0)
+		done = false;
+
+	return done;
+}
+
+/* A replay that stops when it has seen what it expects would pass both */
+static void test_long_ending(bool with_event)
+{
+	char path[] = "/tmp/carlinkit_replay_XXXXXX";
+	const char *different;
+	int fd = mkstemp(path);
+
+	ASSERT_TRUE(fd >= 0);
+	close(fd);
+	if (!write_long_ending(path, with_event)) {
+		unlink(path);
+		FAIL("%s cannot be written", path);
+		return;
+	}
+
+	different = replay_session(path);
+	unlink(path);
+	if (with_event) {
+		ASSERT_NULL(different);
+	} else {
+		ASSERT_NOT_NULL(different);
+		ASSERT_STR_EQ(different,
+			      "the application was told something else");
+	}
+	PASS();
 }
 
 void test_replay(void)
@@ -563,4 +698,12 @@ void test_replay(void)
 	replay_directory(RECORDINGS_DIR);
 	if (dir_path)
 		replay_directory(dir_path);
+
+	TEST(unrecorded_command_at_end_fails);
+	test_long_ending(false);
+	TEST(recorded_command_at_end_passes);
+	test_long_ending(true);
+
+	free_sent();
+	free_events(&told);
 }

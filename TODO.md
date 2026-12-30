@@ -59,6 +59,8 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] `carlinkit_record` also writes what the application was told, and
       the replay compares that in order, so a volume change that is lost or
       two audio commands that change places are noticed.
+- [x] The replay reads the whole recording before it compares, so an event
+      too many at the end fails it.
 - [x] Fuzz the reader's framing and resync: `tests/fuzz/fuzz_framing.c` runs
       the reader's own loop over transfers taken from the input.
 - [x] ARM CI job: the tests run on a 64-bit ARM runner. A 32-bit build is
