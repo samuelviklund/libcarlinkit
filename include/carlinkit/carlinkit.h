@@ -29,7 +29,7 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 14
+#define CARLINKIT_VERSION_MINOR 15
 #define CARLINKIT_VERSION_PATCH 0
 
 /*
@@ -261,14 +261,25 @@ struct carlinkit_config {
 	struct carlinkit_display_config display;
 	struct carlinkit_timeout_config timeouts;
 	struct carlinkit_oem_icon oem_icon;
-	const char *box_name; /* Device name (default: "CarlinKit") */
-	uint32_t screen_dpi;  /* Screen DPI (default: 200) */
+	/* Name of the car on a phone that is on a cable, at most 16 bytes
+	 * (default: "CarlinKit") */
+	const char *box_name;
+	uint32_t screen_dpi; /* Screen DPI (default: 200) */
 	bool night_mode;
 	bool left_hand_drive;
 	bool wireless; /* Enable wireless CarPlay/AA (default: false) */
 	/* Dongle resets while carlinkit_start() waits for a phone (default: 5,
 	 * 0=none) */
 	int phone_retries;
+	/*
+	 * The names the dongle shows to phones on Bluetooth and WiFi, or NULL
+	 * to leave them as they are (default).  The Bluetooth name is also the
+	 * name of the car on a wireless phone.  At most 15 letters, digits,
+	 * spaces, '-' and '_'.  The dongle stores a name it was given, so it
+	 * stays when these are NULL again.
+	 */
+	const char *bt_name;
+	const char *wifi_name;
 };
 
 /*

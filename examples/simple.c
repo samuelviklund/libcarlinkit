@@ -212,6 +212,8 @@ static void print_usage(const char *prog)
 	printf("  -h <height>  Display height (default: 480)\n");
 	printf("  -f <fps>     Frame rate (default: 30)\n");
 	printf("  -b <name>    Box name (default: CarlinKit)\n");
+	printf("  -B <name>    Give the dongle this Bluetooth name\n");
+	printf("  -N <name>    Give the dongle this WiFi name\n");
 	printf("  -r <count>   Dongle resets while waiting for a phone "
 	       "(default: 5)\n");
 	printf("  -n           Enable night mode\n");
@@ -238,7 +240,7 @@ int main(int argc, char *argv[])
 	carlinkit_config_init(&config);
 
 	/* Parse arguments */
-	while ((opt = getopt(argc, argv, "w:h:f:b:r:nlWd?")) != -1) {
+	while ((opt = getopt(argc, argv, "w:h:f:b:B:N:r:nlWd?")) != -1) {
 		switch (opt) {
 		case 'w':
 			config.display.width = atoi(optarg);
@@ -251,6 +253,12 @@ int main(int argc, char *argv[])
 			break;
 		case 'b':
 			config.box_name = optarg;
+			break;
+		case 'B':
+			config.bt_name = optarg;
+			break;
+		case 'N':
+			config.wifi_name = optarg;
 			break;
 		case 'r':
 			config.phone_retries = atoi(optarg);

@@ -41,6 +41,9 @@
 
 /* Longest box name and icon label; both must fit in airplay.conf */
 #define CARLINKIT_MAX_NAME_LEN 200
+/* What the dongle's own application sends at most */
+#define CARLINKIT_MAX_BOX_NAME_LEN    16
+#define CARLINKIT_MAX_DEVICE_NAME_LEN 15
 
 /*
  * FPS calculation window
@@ -172,6 +175,9 @@ struct carlinkit_ctx {
 	/* Configuration */
 	struct carlinkit_config config;
 	char *box_name;
+	/* Empty if the dongle keeps its own */
+	char bt_name[CARLINKIT_MAX_DEVICE_NAME_LEN + 1];
+	char wifi_name[CARLINKIT_MAX_DEVICE_NAME_LEN + 1];
 
 	/* State */
 	enum carlinkit_state state;

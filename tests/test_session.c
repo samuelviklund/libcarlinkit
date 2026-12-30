@@ -789,6 +789,56 @@ static void test_input_bytes(void)
 	PASS();
 }
 
+/* The names the start sequence gives the dongle */
+static void test_names_sent(void)
+{
+	static const char path[] = "/etc/box_name";
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+	uint8_t buf[128];
+	uint8_t *payload = buf + sizeof(struct carlinkit_header);
+
+	TEST(names_sent);
+	carlinkit_config_init(&config);
+	config.box_name = "Box";
+	config.bt_name = "My Car";
+	config.wifi_name = "My-WiFi_1";
+
+	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	ctx = carlinkit_ctx_new(&config);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_init_sequence(ctx), CARLINKIT_OK);
+
+	/* Bluetooth and WiFi: the name alone, without a terminator */
+	ASSERT_EQ(fake_usb_find_write(0x0D, buf, sizeof(buf)), 16 + 6);
+	ASSERT_EQ(le32_at(buf, 4), 6);
+	ASSERT_EQ(memcmp(payload, "My Car", 6), 0);
+	ASSERT_EQ(fake_usb_find_write(0x0E, buf, sizeof(buf)), 16 + 9);
+	ASSERT_EQ(le32_at(buf, 4), 9);
+	ASSERT_EQ(memcmp(payload, "My-WiFi_1", 9), 0);
+
+	/* The box name is the last file sent: path, then the name alone */
+	ASSERT_EQ(fake_usb_find_write(0x99, buf, sizeof(buf)),
+		  16 + 4 + sizeof(path) + 4 + 3);
+	ASSERT_EQ(le32_at(payload, 0), sizeof(path));
+	ASSERT_EQ(memcmp(payload + 4, path, sizeof(path)), 0);
+	ASSERT_EQ(le32_at(payload, 4 + sizeof(path)), 3);
+	ASSERT_EQ(memcmp(payload + 8 + sizeof(path), "Box", 3), 0);
+
+	free_ctx(ctx);
+
+	/* Without names for Bluetooth and WiFi nothing is sent for them */
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_init_sequence(ctx), CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_find_write(0x0D, buf, sizeof(buf)), 0);
+	ASSERT_EQ(fake_usb_find_write(0x0E, buf, sizeof(buf)), 0);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 void test_session(void)
 {
 	test_start_phone_connects();
@@ -814,4 +864,5 @@ void test_session(void)
 	test_read_stall();
 	test_input_and_stats();
 	test_input_bytes();
+	test_names_sent();
 }

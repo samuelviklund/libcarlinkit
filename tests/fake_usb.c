@@ -23,6 +23,7 @@
 #define WRITE_US    2000
 #define RELEASE_US  10000
 #define WRITE_KEPT  256
+#define MAX_WRITES  256
 
 struct libusb_device {
 	int unused;
@@ -46,9 +47,12 @@ static size_t chunk_head;
 static size_t chunk_tail;
 static pthread_mutex_t chunk_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* The start of the last write, and its whole length */
-static unsigned char last_write[WRITE_KEPT];
-static size_t last_write_len;
+/* The start of each write since the device was opened, and its whole length */
+static struct {
+	unsigned char data[WRITE_KEPT];
+	size_t len;
+} writes[MAX_WRITES];
+static size_t write_count;
 static pthread_mutex_t write_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static struct libusb_device device;
@@ -103,13 +107,45 @@ void fake_usb_stall_reads(int count)
 	atomic_store(&read_stalls, count);
 }
 
+/* Copy the write at index i, with the lock held */
+static size_t copy_write(size_t i, void *data, size_t size)
+{
+	memcpy(data, writes[i].data, MIN(MIN(writes[i].len, size), WRITE_KEPT));
+
+	return writes[i].len;
+}
+
 size_t fake_usb_last_write(void *data, size_t size)
 {
-	size_t len;
+	size_t len = 0;
 
 	pthread_mutex_lock(&write_lock);
-	len = last_write_len;
-	memcpy(data, last_write, MIN(MIN(len, size), WRITE_KEPT));
+	if (write_count > 0)
+		len = copy_write((write_count - 1) % MAX_WRITES, data, size);
+	pthread_mutex_unlock(&write_lock);
+
+	return len;
+}
+
+size_t fake_usb_find_write(uint32_t type, void *data, size_t size)
+{
+	struct carlinkit_header hdr;
+	size_t len = 0;
+	size_t i;
+
+	pthread_mutex_lock(&write_lock);
+	for (i = MIN(write_count, MAX_WRITES); i > 0 && len == 0; i--) {
+		size_t slot =
+			(write_count - MIN(write_count, MAX_WRITES) + i - 1) %
+			MAX_WRITES;
+
+		if (writes[slot].len < sizeof(hdr))
+			continue;
+		memcpy(&hdr, writes[slot].data, sizeof(hdr));
+		if (carlinkit_get_magic(&hdr) == CARLINKIT_MAGIC &&
+		    carlinkit_get_type(&hdr) == type)
+			len = copy_write(slot, data, size);
+	}
 	pthread_mutex_unlock(&write_lock);
 
 	return len;
@@ -340,6 +376,9 @@ int libusb_open(libusb_device *dev, libusb_device_handle **handle)
 	if (i >= MAX_HANDLES)
 		return LIBUSB_ERROR_NO_MEM;
 	discard_reads();
+	pthread_mutex_lock(&write_lock);
+	write_count = 0;
+	pthread_mutex_unlock(&write_lock);
 	atomic_store(&unplugged, false);
 	atomic_store(&break_next_write, false);
 	atomic_store(&read_stalls, 0);
@@ -411,8 +450,10 @@ int libusb_bulk_transfer(libusb_device_handle *handle, unsigned char endpoint,
 	} else {
 		usleep(WRITE_US);
 		pthread_mutex_lock(&write_lock);
-		last_write_len = (size_t)length;
-		memcpy(last_write, data, MIN(last_write_len, WRITE_KEPT));
+		writes[write_count % MAX_WRITES].len = (size_t)length;
+		memcpy(writes[write_count % MAX_WRITES].data, data,
+		       MIN((size_t)length, WRITE_KEPT));
+		write_count++;
 		pthread_mutex_unlock(&write_lock);
 		*transferred = length;
 		if (atomic_exchange(&break_next_write, false)) {

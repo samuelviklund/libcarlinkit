@@ -19,7 +19,7 @@
 #define FILENAME_NIGHT_MODE  "/tmp/night_mode"
 #define FILENAME_HAND_DRIVE  "/tmp/hand_drive_mode"
 #define FILENAME_CHARGE_MODE "/tmp/charge_mode"
-#define FILENAME_BOX_NAME    "/tmp/box_name"
+#define FILENAME_BOX_NAME    "/etc/box_name"
 
 /*
  * OEM icon file paths on the dongle
@@ -209,15 +209,6 @@ static int send_config_int(struct carlinkit_ctx *ctx, const char *filename,
 }
 
 /*
- * Send string config value as file
- */
-static int send_config_string(struct carlinkit_ctx *ctx, const char *filename,
-			      const char *value)
-{
-	return send_config_file(ctx, filename, value, strlen(value) + 1);
-}
-
-/*
  * Send display configuration
  */
 int carlinkit_send_config(struct carlinkit_ctx *ctx)
@@ -404,9 +395,27 @@ int carlinkit_init_sequence(struct carlinkit_ctx *ctx)
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send charge mode");
 
-	/* 6. Send box name as file */
+	/* 6. Send the names: those for Bluetooth and WiFi only if set */
+	if (ctx->bt_name[0]) {
+		ret = carlinkit_send_message(ctx, CARLINKIT_WIRE_BT_DEVICE_NAME,
+					     (const uint8_t *)ctx->bt_name,
+					     strlen(ctx->bt_name));
+		if (ret != CARLINKIT_OK)
+			log_warn("failed to send Bluetooth name");
+	}
+
+	if (ctx->wifi_name[0]) {
+		ret = carlinkit_send_message(ctx,
+					     CARLINKIT_WIRE_WIFI_DEVICE_NAME,
+					     (const uint8_t *)ctx->wifi_name,
+					     strlen(ctx->wifi_name));
+		if (ret != CARLINKIT_OK)
+			log_warn("failed to send WiFi name");
+	}
+
 	box_name = ctx->box_name ? ctx->box_name : DEFAULT_BOX_NAME;
-	ret = send_config_string(ctx, FILENAME_BOX_NAME, box_name);
+	ret = send_config_file(ctx, FILENAME_BOX_NAME, box_name,
+			       strlen(box_name));
 	if (ret != CARLINKIT_OK)
 		log_warn("failed to send box name");
 

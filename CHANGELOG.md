@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.15.0
+
+### New Features
+
+- `config.bt_name` and `config.wifi_name` give the dongle a Bluetooth and a WiFi name: at most 15 letters, digits, spaces, `-` and `_`. `NULL`, the default, leaves the names as they are. The dongle stores a name it was given. `struct carlinkit_config` grew, so applications must be rebuilt. Both were tested on hardware: a phone that was already paired kept connecting
+
+### Behavior Changes
+
+- `box_name` may be at most 16 bytes, down from 200: the dongle's own application sends no more
+
+### Bug Fixes
+
+- The box name is written to `/etc/box_name` on the dongle, as the dongle's own application does, and without a terminating NUL. It was written to `/tmp/box_name`
+
+### Examples
+
+- `carlinkit_simple` takes `-B` and `-N` for the Bluetooth and the WiFi name
+
+### Tests
+
+- Check the bytes of the names sent at start, and the names a configuration may hold
+
 ## 0.14.0
 
 ### Behavior Changes

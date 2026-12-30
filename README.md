@@ -131,7 +131,7 @@ int main(void)
 	config.display.fps = 30;
 
 	/* Optional settings */
-	config.box_name = "MyCarPlay"; /* Device name shown on phone */
+	config.box_name = "MyCarPlay"; /* Name of the car on the phone */
 	config.screen_dpi = 200;
 	config.timeouts.heartbeat_ms = 2000; /* 0 to disable */
 
@@ -201,7 +201,9 @@ config.display.height = 720;    /* 240-2160 */
 config.display.fps = 60;        /* 1-60 */
 
 /* Device settings */
-config.box_name = "MyCarPlay";  /* Name shown on phone (default: CarlinKit) */
+config.box_name = "MyCarPlay";  /* Name of the car on the phone, at most 16 bytes (default: CarlinKit) */
+config.bt_name = "My Car";      /* Bluetooth name of the dongle (default: NULL, unchanged) */
+config.wifi_name = "My Car";    /* WiFi name of the dongle (default: NULL, unchanged) */
 config.screen_dpi = 200;        /* Screen DPI (default: 200) */
 config.night_mode = false;
 config.left_hand_drive = true;  /* default: true */
@@ -220,6 +222,8 @@ config.phone_retries = 5;       /* default: 5, 0 for none */
 /* Validate configuration */
 int ret = carlinkit_config_validate(&config);
 ```
+
+The phone lists the car under Settings → General → CarPlay. With the tested dongle it shows `box_name` there for a phone on a cable and the dongle's Bluetooth name for a wireless one, so set both to the same name to have one name.
 
 ### Synchronous API
 
@@ -399,6 +403,12 @@ With `config.wireless` set, the dongle also accepts a phone over Bluetooth and
 WiFi. A new phone is paired by choosing the dongle's Bluetooth name
 (`bt_name` of the dongle information) in the phone's Bluetooth settings; a
 phone it already knows connects by itself.
+
+`config.bt_name` and `config.wifi_name` give the dongle other names: at most
+15 letters, digits, spaces, `-` and `_`. The dongle stores a name it was
+given, so it stays after the option is left out again. With the tested dongle
+a phone that was already paired showed the new Bluetooth name, and kept
+connecting after either name was changed.
 
 ```c
 void on_command(struct carlinkit_ctx *ctx, uint32_t command, void *user)

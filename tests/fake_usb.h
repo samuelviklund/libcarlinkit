@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /*
  * Queue one device-side IN transfer, which becomes available delay_ms after
@@ -35,6 +36,12 @@ void fake_usb_stall_reads(int count);
  * that write.
  */
 size_t fake_usb_last_write(void *data, size_t size);
+
+/*
+ * The same for the last write since the device was opened that starts with
+ * the header of a message of this type.  Returns 0 if there is none.
+ */
+size_t fake_usb_find_write(uint32_t type, void *data, size_t size);
 
 /* Number of times the device was opened */
 int fake_usb_open_count(void);

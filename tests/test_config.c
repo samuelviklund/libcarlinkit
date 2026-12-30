@@ -141,15 +141,50 @@ static void test_config_name_length(void)
 	memset(name, 'x', sizeof(name));
 	name[201] = '\0';
 
-	config.box_name = name;
-	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
-	config.box_name = NULL;
 	config.oem_icon.label = name;
 	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
-
 	name[200] = '\0';
-	config.box_name = name;
 	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_OK);
+	config.oem_icon.label = NULL;
+
+	/* The box name is a file of at most 16 bytes on the dongle */
+	name[17] = '\0';
+	config.box_name = name;
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_ERR_CONFIG);
+	name[16] = '\0';
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_OK);
+	PASS();
+}
+
+static void test_config_device_names(void)
+{
+	static const char *const bad[] = {
+		"",	     "sixteen bytes ab", "semi;colon",
+		"quote'",    "back`tick",	 "dollar$",
+		"new\nline", "slash/",		 "é",
+	};
+	struct carlinkit_config config;
+	size_t i;
+
+	TEST(config_device_names);
+	carlinkit_config_init(&config);
+	ASSERT_NULL(config.bt_name);
+	ASSERT_NULL(config.wifi_name);
+
+	config.bt_name = "My Car-1_a";
+	config.wifi_name = "fifteen bytes a";
+	ASSERT_EQ(carlinkit_config_validate(&config), CARLINKIT_OK);
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		config.bt_name = bad[i];
+		config.wifi_name = NULL;
+		ASSERT_EQ(carlinkit_config_validate(&config),
+			  CARLINKIT_ERR_CONFIG);
+		config.bt_name = NULL;
+		config.wifi_name = bad[i];
+		ASSERT_EQ(carlinkit_config_validate(&config),
+			  CARLINKIT_ERR_CONFIG);
+	}
 	PASS();
 }
 
@@ -179,5 +214,6 @@ void test_config(void)
 	test_config_fps_too_large();
 	test_config_boundary_values();
 	test_config_name_length();
+	test_config_device_names();
 	test_config_phone_retries();
 }

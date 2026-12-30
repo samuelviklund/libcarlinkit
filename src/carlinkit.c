@@ -202,10 +202,35 @@ void carlinkit_config_init(struct carlinkit_config *config)
 	config->timeouts.phone_ready_ms = CARLINKIT_DEFAULT_PHONE_READY_MS;
 
 	config->box_name = NULL; /* Will use default "CarlinKit" */
+	config->bt_name = NULL;
+	config->wifi_name = NULL;
 	config->screen_dpi = 200;
 	config->night_mode = false;
 	config->left_hand_drive = true;
 	config->phone_retries = CARLINKIT_DEFAULT_PHONE_RETRIES;
+}
+
+/*
+ * The dongle puts a Bluetooth or WiFi name into its own configuration, so
+ * only take what is harmless there
+ */
+static bool device_name_valid(const char *name)
+{
+	size_t len = strlen(name);
+	size_t i;
+
+	if (len == 0 || len > CARLINKIT_MAX_DEVICE_NAME_LEN)
+		return false;
+
+	for (i = 0; i < len; i++) {
+		char c = name[i];
+
+		if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+		    !(c >= '0' && c <= '9') && c != ' ' && c != '-' && c != '_')
+			return false;
+	}
+
+	return true;
 }
 
 /*
@@ -250,9 +275,9 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 	}
 
 	if (config->box_name) {
-		if (strlen(config->box_name) > CARLINKIT_MAX_NAME_LEN) {
+		if (strlen(config->box_name) > CARLINKIT_MAX_BOX_NAME_LEN) {
 			log_error("box_name is longer than %d bytes",
-				  CARLINKIT_MAX_NAME_LEN);
+				  CARLINKIT_MAX_BOX_NAME_LEN);
 			return CARLINKIT_ERR_CONFIG;
 		}
 		for (const char *p = config->box_name; *p; p++) {
@@ -262,6 +287,20 @@ int carlinkit_config_validate(const struct carlinkit_config *config)
 				return CARLINKIT_ERR_CONFIG;
 			}
 		}
+	}
+
+	if (config->bt_name && !device_name_valid(config->bt_name)) {
+		log_error("bt_name must be 1 to %d letters, digits, spaces, "
+			  "'-' or '_'",
+			  CARLINKIT_MAX_DEVICE_NAME_LEN);
+		return CARLINKIT_ERR_CONFIG;
+	}
+
+	if (config->wifi_name && !device_name_valid(config->wifi_name)) {
+		log_error("wifi_name must be 1 to %d letters, digits, spaces, "
+			  "'-' or '_'",
+			  CARLINKIT_MAX_DEVICE_NAME_LEN);
+		return CARLINKIT_ERR_CONFIG;
 	}
 
 	if (config->oem_icon.label) {
@@ -459,6 +498,12 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 	ctx->config = *config;
 	ctx->config.oem_icon.data = NULL;
 	ctx->config.oem_icon.label = NULL;
+	ctx->config.bt_name = NULL;
+	ctx->config.wifi_name = NULL;
+	if (config->bt_name)
+		strcpy(ctx->bt_name, config->bt_name);
+	if (config->wifi_name)
+		strcpy(ctx->wifi_name, config->wifi_name);
 	if (config->box_name) {
 		ctx->box_name = strdup(config->box_name);
 		if (!ctx->box_name) {
