@@ -43,6 +43,9 @@ size_t fake_usb_last_write(void *data, size_t size);
  */
 size_t fake_usb_find_write(uint32_t type, void *data, size_t size);
 
+/* The same for the last message that writes the file with this path */
+size_t fake_usb_find_file(const char *path, void *data, size_t size);
+
 /* What the device's interfaces look like; the first is the default */
 enum fake_usb_interfaces {
 	FAKE_USB_ONE_INTERFACE,	  /* interface 0 with both bulk endpoints */

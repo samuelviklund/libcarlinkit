@@ -882,6 +882,38 @@ static void test_names_sent(void)
 	PASS();
 }
 
+/* The side of the driver's seat: 0 for the left, 1 for the right */
+static void test_hand_drive_sent(void)
+{
+	static const char path[] = "/tmp/hand_drive_mode";
+	size_t total = 16 + 4 + sizeof(path) + 4 + 4;
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+	uint8_t buf[128];
+	int right;
+
+	TEST(hand_drive_sent);
+
+	for (right = 0; right <= 1; right++) {
+		carlinkit_config_init(&config);
+		config.left_hand_drive = !right;
+
+		ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+		ctx = carlinkit_ctx_new(&config);
+		ASSERT_NOT_NULL(ctx);
+		ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+		ASSERT_EQ(carlinkit_init_sequence(ctx), CARLINKIT_OK);
+
+		ASSERT_EQ(fake_usb_find_file(path, buf, sizeof(buf)), total);
+		ASSERT_EQ(le32_at(buf, total - 8), 4);
+		ASSERT_EQ(le32_at(buf, total - 4), (uint32_t)right);
+
+		free_ctx(ctx);
+	}
+
+	PASS();
+}
+
 /* Both bulk endpoints must come from the same interface */
 static void test_endpoint_interfaces(void)
 {
@@ -941,5 +973,6 @@ void test_session(void)
 	test_input_and_stats();
 	test_input_bytes();
 	test_names_sent();
+	test_hand_drive_sent();
 	test_endpoint_interfaces();
 }

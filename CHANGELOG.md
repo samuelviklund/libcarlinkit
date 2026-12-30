@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.15.3
+
+### Examples
+
+- `carlinkit_simple` and `carlinkit_player` take `-R` for right-hand drive. `carlinkit_simple -l` is removed: it set left-hand drive, which is the default, so right-hand drive could not be chosen
+
+### Documentation
+
+- `docs/protocol.md` records the test of the driving side: `left_hand_drive = false` puts the CarPlay dock on the right, and it cannot be changed during a session
+
+### Tests
+
+- The start sequence is checked to write 0 or 1 to `/tmp/hand_drive_mode` for the driving side
+
 ## 0.15.2
 
 ### Bug Fixes

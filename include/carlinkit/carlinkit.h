@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 15
-#define CARLINKIT_VERSION_PATCH 2
+#define CARLINKIT_VERSION_PATCH 3
 
 /*
  * Error codes
@@ -266,6 +266,8 @@ struct carlinkit_config {
 	const char *box_name;
 	uint32_t screen_dpi; /* Screen DPI (default: 200) */
 	bool night_mode;
+	/* false puts the CarPlay dock on the right, for a driver on the right;
+	 * the dongle takes it when a session starts (default: true) */
 	bool left_hand_drive;
 	bool wireless; /* Enable wireless CarPlay/AA (default: false) */
 	/* Dongle resets while carlinkit_start() waits for a phone (default: 5,

@@ -178,8 +178,11 @@ size_t fake_usb_last_write(void *data, size_t size)
 	return len;
 }
 
-size_t fake_usb_find_write(uint32_t type, void *data, size_t size)
+/* The last write of a message of this type; path picks among file messages */
+static size_t find_write(uint32_t type, const char *path, void *data,
+			 size_t size)
 {
+	size_t path_at = sizeof(struct carlinkit_header) + sizeof(uint32_t);
 	struct carlinkit_header hdr;
 	size_t len = 0;
 	size_t i;
@@ -193,13 +196,29 @@ size_t fake_usb_find_write(uint32_t type, void *data, size_t size)
 		if (writes[slot].len < sizeof(hdr))
 			continue;
 		memcpy(&hdr, writes[slot].data, sizeof(hdr));
-		if (carlinkit_get_magic(&hdr) == CARLINKIT_MAGIC &&
-		    carlinkit_get_type(&hdr) == type)
-			len = copy_write(slot, data, size);
+		if (carlinkit_get_magic(&hdr) != CARLINKIT_MAGIC ||
+		    carlinkit_get_type(&hdr) != type)
+			continue;
+		if (path && (MIN(writes[slot].len, WRITE_KEPT) <=
+				     path_at + strlen(path) ||
+			     memcmp(writes[slot].data + path_at, path,
+				    strlen(path) + 1) != 0))
+			continue;
+		len = copy_write(slot, data, size);
 	}
 	pthread_mutex_unlock(&write_lock);
 
 	return len;
+}
+
+size_t fake_usb_find_write(uint32_t type, void *data, size_t size)
+{
+	return find_write(type, NULL, data, size);
+}
+
+size_t fake_usb_find_file(const char *path, void *data, size_t size)
+{
+	return find_write(CARLINKIT_WIRE_FILE, path, data, size);
 }
 
 int fake_usb_open_count(void)

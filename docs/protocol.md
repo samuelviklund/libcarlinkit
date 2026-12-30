@@ -70,7 +70,7 @@ order:
 | 1 | file `/tmp/screen_dpi` | u32, `config.screen_dpi` | hw, app |
 | 2 | Open (0x01) | see below | hw |
 | 3 | file `/tmp/night_mode` | u32, 0 day or 1 night | app |
-| 4 | file `/tmp/hand_drive_mode` | u32, 0 left or 1 right | host |
+| 4 | file `/tmp/hand_drive_mode` | u32, 0 left or 1 right | hw |
 | 5 | file `/tmp/charge_mode` | u32, always 1 | host |
 | 6 | Bluetooth name (0x0D) | `config.bt_name` if set: 1 to 15 bytes, no terminator | hw, app |
 | 7 | WiFi name (0x0E) | `config.wifi_name` if set: 1 to 15 bytes, no terminator | hw, app |
@@ -87,12 +87,14 @@ Only steps 1 and 2 stop the start when they cannot be sent. A later one is
 logged and left out, though a write that the dongle took only part of, or a
 lost connection, still ends the start. Heartbeats may fall between the steps.
 
-Differences from the dongle's own application, none of them tested:
+Differences from the dongle's own application:
 
 - It never writes `/tmp/hand_drive_mode`. It puts `"drivePosition"` (0 left,
-  1 right) into the settings JSON.
+  1 right) into the settings JSON. Tested: either one alone moves the dock.
 - With night mode it also sends command 16 (night) or 17 (day).
 - Its default for `/tmp/charge_mode` is 0.
+
+The other two are not tested.
 
 ### Open (0x01)
 
@@ -296,6 +298,10 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   paired phone kept connecting after either changed. Under Settings, General,
   CarPlay the phone shows the box name for a phone on a cable and the
   Bluetooth name for a wireless one.
+- **Driving side.** With 1 in `/tmp/hand_drive_mode` the CarPlay dock is on
+  the right of the picture, with 0 on the left. `"drivePosition":1` in the
+  settings of the start sequence does the same without the file. A settings
+  message with only `drivePosition`, sent while CarPlay ran, changed nothing.
 - **Charging.** The phone called the dongle a slow charger while CarPlay ran
   over the cable, with 0, 1 or 2 in `/tmp/charge_mode`, and stopped saying so
   when the host closed the connection.
@@ -304,8 +310,7 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
 
 - Which value of `/tmp/charge_mode` is fast, and whether it has any effect
   while CarPlay runs.
-- Whether `/tmp/hand_drive_mode` does anything, and whether night mode needs
-  commands 16 and 17 as well as the file.
+- Whether night mode needs commands 16 and 17 as well as the file.
 - What 0x26 is. Published notes on the firmware of the CPC200-CCPA call it
   `Bluetooth_Listen`: the dongle is waiting for a phone on Bluetooth. That
   fits, but nothing ties it to that on the tested dongle.
