@@ -332,13 +332,17 @@ static void *feed_thread(void *arg)
 static void blank_sync_time(uint8_t *payload, size_t len)
 {
 	static const char key[] = "\"syncTime\":";
+	size_t key_len = sizeof(key) - 1;
 	size_t at;
 
-	for (at = 0; at + sizeof(key) - 1 <= len; at++) {
-		if (memcmp(payload + at, key, sizeof(key) - 1) == 0)
+	for (at = 0; at + key_len <= len; at++) {
+		if (memcmp(payload + at, key, key_len) == 0)
 			break;
 	}
-	for (at += sizeof(key) - 1; at < len; at++) {
+	if (at + key_len > len)
+		return; /* no time in these settings */
+
+	for (at += key_len; at < len; at++) {
 		if (payload[at] < '0' || payload[at] > '9')
 			break;
 		payload[at] = '0';
