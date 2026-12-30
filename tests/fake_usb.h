@@ -16,6 +16,13 @@
  */
 void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms);
 
+/*
+ * The same, but returns false when as many transfers wait to be read as the
+ * device holds, where fake_usb_queue_read() ends the program
+ */
+bool fake_usb_try_queue_read(const void *data, size_t len,
+			     unsigned int delay_ms);
+
 /* Fail reads and writes with "no device" until the device is opened again */
 void fake_usb_unplug(void);
 

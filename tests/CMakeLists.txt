@@ -26,6 +26,8 @@ add_executable(carlinkit_lifecycle_tests
     fake_usb.c
 )
 target_link_libraries(carlinkit_lifecycle_tests PRIVATE carlinkit_testlib)
+target_compile_definitions(carlinkit_lifecycle_tests PRIVATE
+    RECORDINGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/recordings")
 # Register with ctest
 enable_testing()
 add_test(NAME unit_tests COMMAND carlinkit_tests)

@@ -17,6 +17,7 @@
  * a song, is kept as it is.
  */
 
+#include <errno.h>
 #include <getopt.h>
 #include <signal.h>
 #include <stdio.h>
@@ -56,6 +57,7 @@ struct recorder {
 	bool all;
 	bool started;
 	struct timespec start;
+	int error; /* errno of the first write that failed, or 0 */
 };
 
 static void on_signal(int sig)
@@ -125,6 +127,10 @@ static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
 
 	/* Messages come from several threads: one line at a time */
 	flockfile(rec->out);
+	if (rec->error) {
+		funlockfile(rec->out);
+		return;
+	}
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	if (!rec->started) {
@@ -134,8 +140,10 @@ static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
 	ms = (now.tv_sec - rec->start.tv_sec) * 1000LL +
 	     (now.tv_nsec - rec->start.tv_nsec) / 1000000;
 
-	fprintf(rec->out, "%lld %c %02x %zu ", ms, to_dongle ? '>' : '<', type,
+	fprintf(rec->out, "%lld %c %02x %zu", ms, to_dongle ? '>' : '<', type,
 		len);
+	if (kept > 0)
+		fputc(' ', rec->out);
 	for (i = 0; i < kept; i++) {
 		/* The line breaks of the list of phones stay */
 		uint8_t byte =
@@ -144,6 +152,12 @@ static void on_trace(struct carlinkit_ctx *ctx, bool to_dongle, uint32_t type,
 		fprintf(rec->out, "%02x", byte);
 	}
 	fputc('\n', rec->out);
+
+	/* Written out line by line, so that a full disk shows at once */
+	if ((fflush(rec->out) != 0 || ferror(rec->out)) && !rec->error) {
+		rec->error = errno ? errno : EIO;
+		running = 0;
+	}
 
 	funlockfile(rec->out);
 }
@@ -274,7 +288,14 @@ out:
 	/* Freeing the context ends the session, and with it the trace */
 	carlinkit_ctx_free(ctx);
 	carlinkit_exit();
-	fclose(rec.out);
+
+	if (fclose(rec.out) != 0 && !rec.error)
+		rec.error = errno;
+	if (rec.error) {
+		fprintf(stderr, "Recording to %s failed: %s\n", argv[optind],
+			strerror(rec.error));
+		status = 1;
+	}
 
 	return status;
 }

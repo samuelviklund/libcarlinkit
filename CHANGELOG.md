@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.3
+
+### Examples
+
+- `carlinkit_record` stops at the first line it cannot write, says why, and exits with status 1. It reported nothing and exited with 0, also when the disk was full
+- A line for a message without a payload no longer ends in a space
+
+### Tests
+
+- The replay test no longer ends the program on a recording with more than 4096 messages from the dongle. It reads a recording as it goes and hands the fake USB only as much as that holds
+- `tests/recordings` has a made-up session, a wired start with a phone and 70 video messages, which is replayed in every run of the tests. With it the order of the whole start sequence is checked for the first time
+
 ## 0.17.2
 
 ### Examples

@@ -48,12 +48,16 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] Replay recorded sessions in the tests. `carlinkit_record` writes what
       the dongle and the library send in a real session, and `test_replay.c`
       feeds what the dongle sent through the fake USB and checks the
-      callbacks and what the library writes. Recordings stay out of the
-      repository: the test replays those in the directory that
-      `CARLINKIT_RECORDINGS` names, and CI has none.
+      callbacks and what the library writes. Real recordings stay out of
+      the repository: the test replays those in the directory that
+      `CARLINKIT_RECORDINGS` names, and a made-up one in every run.
 - [ ] Replay only follows a session in which the phone connects during the
       first wait. Recordings of a wireless pairing, a failed pairing or a
       phone leaving need the replay to keep the recorded timing.
+- [ ] Replay checks what the library writes, the phone and the number of
+      video frames, so it would not notice a volume change that is lost or
+      two audio commands that change places. Have `carlinkit_record` also
+      write what the application was told, and compare that in order.
 - [ ] Fuzz the reader's framing and resync through the fake USB.
 - [ ] ARM CI job, ideally 32-bit, or a test run on the Raspberry Pi.
 - [ ] Malformed-payload tests for truncated `PLUGGED`, `COMMAND` and

@@ -7,10 +7,11 @@
  * test checks what the application is told and that the library still sends
  * what it sent then.
  *
- * Recordings are not part of the repository.  The test replays every .rec
- * file in the directory that CARLINKIT_RECORDINGS names, and does nothing
- * without it.  A recording must be of a session in which a phone connected
- * during the first wait for one.
+ * The recordings directory beside this file has a made-up session.  Real
+ * recordings are not part of the repository: the test also replays every
+ * .rec file in the directory that CARLINKIT_RECORDINGS names.  A recording
+ * must be of a session in which a phone connected during the first wait for
+ * one.  A line that starts with # is a comment.
  */
 
 #include <dirent.h>
@@ -33,8 +34,16 @@ struct message {
 	uint8_t *payload; /* len bytes: what was cut off is zero */
 };
 
-static struct message *messages;
-static size_t message_count;
+/* What a recording holds: the messages to the dongle, and of those from it
+ * the number with video and the phone it ends with */
+static struct message *sent;
+static size_t sent_count;
+static int recorded_videos;
+static enum carlinkit_phone_type recorded_phone;
+
+/* The thread that hands the dongle's messages to the fake USB */
+static atomic_bool feed_stop;
+static atomic_bool feed_failed;
 
 /* What the application was told */
 static atomic_int phone_type;
@@ -66,83 +75,72 @@ static int hex_digit(int c)
 	return -1;
 }
 
-static void free_messages(void)
+static void free_sent(void)
 {
 	size_t i;
 
-	for (i = 0; i < message_count; i++)
-		free(messages[i].payload);
-	free(messages);
-	messages = NULL;
-	message_count = 0;
+	for (i = 0; i < sent_count; i++)
+		free(sent[i].payload);
+	free(sent);
+	sent = NULL;
+	sent_count = 0;
 }
 
-/* Read a recording.  Returns false if it cannot be read or is malformed. */
-static bool load_recording(const char *path)
+/*
+ * Read the next message of a recording.  Returns 1 with the message, whose
+ * payload the caller frees, 0 at the end and -1 if the line is malformed.
+ */
+static int read_message(FILE *file, struct message *msg)
 {
-	FILE *file = fopen(path, "r");
-	struct message *msg;
-	struct message *grown;
-	struct message read;
 	long long ms;
 	char direction;
 	int high, low;
+	int c;
 
-	if (!file)
-		return false;
-
+	/* Skip empty lines and comments */
 	for (;;) {
-		if (fscanf(file, "%lld %c %x %zu", &ms, &direction, &read.type,
-			   &read.len) != 4)
+		c = fgetc(file);
+		if (c == '#') {
+			while (c != '\n' && c != EOF)
+				c = fgetc(file);
+		}
+		if (c == EOF)
+			return 0;
+		if (c != '\n')
 			break;
-		if (fgetc(file) != ' ')
-			break;
+	}
+	ungetc(c, file);
 
-		grown = realloc(messages,
-				(message_count + 1) * sizeof(*messages));
-		if (!grown)
-			break;
-		messages = grown;
-		msg = &messages[message_count];
-		*msg = read;
-		msg->to_dongle = direction == '>';
-		msg->payload = calloc(1, msg->len + 1);
-		if (!msg->payload)
-			break;
-		message_count++;
+	if (fscanf(file, "%lld %c %x %zu", &ms, &direction, &msg->type,
+		   &msg->len) != 4 ||
+	    (direction != '<' && direction != '>'))
+		return -1;
 
-		for (msg->kept = 0; msg->kept < msg->len; msg->kept++) {
-			high = hex_digit(fgetc(file));
+	msg->to_dongle = direction == '>';
+	msg->kept = 0;
+	msg->payload = calloc(1, msg->len + 1);
+	if (!msg->payload)
+		return -1;
+
+	c = fgetc(file);
+	if (c == ' ') {
+		for (;;) {
+			c = fgetc(file);
+			high = hex_digit(c);
 			if (high < 0)
 				break;
 			low = hex_digit(fgetc(file));
-			if (low < 0)
-				goto out;
-			msg->payload[msg->kept] = (uint8_t)(high << 4 | low);
+			if (low < 0 || msg->kept == msg->len)
+				goto malformed;
+			msg->payload[msg->kept++] = (uint8_t)(high << 4 | low);
 		}
-		/* A full payload is still followed by the line break */
-		if (msg->kept == msg->len && fgetc(file) != '\n')
-			goto out;
 	}
-out:
-	high = feof(file);
-	fclose(file);
+	if (c == '\n' || c == EOF)
+		return 1;
 
-	return high && message_count > 0;
-}
-
-static size_t count_messages(bool to_dongle, uint32_t type)
-{
-	size_t count = 0;
-	size_t i;
-
-	for (i = 0; i < message_count; i++) {
-		if (messages[i].to_dongle == to_dongle &&
-		    messages[i].type == type)
-			count++;
-	}
-
-	return count;
+malformed:
+	free(msg->payload);
+	return -1;
 }
 
 static uint32_t payload_u32(const struct message *msg, size_t at)
@@ -155,6 +153,55 @@ static uint32_t payload_u32(const struct message *msg, size_t at)
 	return le32toh(value);
 }
 
+/*
+ * Go through a recording once for what the checks need.  Returns false if it
+ * cannot be read or is malformed.
+ */
+static bool scan_recording(const char *path)
+{
+	FILE *file = fopen(path, "r");
+	struct message *grown;
+	struct message msg;
+	int ret;
+
+	recorded_videos = 0;
+	recorded_phone = CARLINKIT_PHONE_NONE;
+
+	if (!file)
+		return false;
+
+	while ((ret = read_message(file, &msg)) == 1) {
+		if (msg.to_dongle) {
+			grown = realloc(sent, (sent_count + 1) * sizeof(*sent));
+			if (!grown) {
+				free(msg.payload);
+				ret = -1;
+				break;
+			}
+			sent = grown;
+			sent[sent_count++] = msg;
+			continue;
+		}
+
+		if (msg.type == CARLINKIT_WIRE_VIDEO)
+			recorded_videos++;
+		if (msg.type == CARLINKIT_WIRE_UNPLUGGED)
+			recorded_phone = CARLINKIT_PHONE_NONE;
+		if (msg.type == CARLINKIT_WIRE_PLUGGED) {
+			if (payload_u32(&msg, 0) ==
+			    CARLINKIT_PHONE_WIRE_CARPLAY)
+				recorded_phone = CARLINKIT_PHONE_CARPLAY;
+			else if (payload_u32(&msg, 0) ==
+				 CARLINKIT_PHONE_WIRE_AA)
+				recorded_phone = CARLINKIT_PHONE_ANDROID_AUTO;
+		}
+		free(msg.payload);
+	}
+	fclose(file);
+
+	return ret == 0 && sent_count > 0;
+}
+
 /* The configuration the recording was made with, from what was sent then */
 static void recorded_config(struct carlinkit_config *config)
 {
@@ -162,11 +209,9 @@ static void recorded_config(struct carlinkit_config *config)
 
 	carlinkit_config_init(config);
 
-	for (i = 0; i < message_count; i++) {
-		const struct message *msg = &messages[i];
+	for (i = 0; i < sent_count; i++) {
+		const struct message *msg = &sent[i];
 
-		if (!msg->to_dongle)
-			continue;
 		if (msg->type == CARLINKIT_WIRE_OPEN) {
 			config->display.width = payload_u32(msg, 0);
 			config->display.height = payload_u32(msg, 4);
@@ -178,53 +223,47 @@ static void recorded_config(struct carlinkit_config *config)
 	}
 }
 
-/* The phone the recording ends with */
-static enum carlinkit_phone_type recorded_phone(void)
+/*
+ * Hand the dongle's messages to the fake USB, as fast as they are read.  The
+ * recording is read as it goes, so its length does not matter.
+ */
+static void *feed_thread(void *arg)
 {
-	enum carlinkit_phone_type type = CARLINKIT_PHONE_NONE;
-	size_t i;
-
-	for (i = 0; i < message_count; i++) {
-		const struct message *msg = &messages[i];
-
-		if (msg->to_dongle)
-			continue;
-		if (msg->type == CARLINKIT_WIRE_UNPLUGGED)
-			type = CARLINKIT_PHONE_NONE;
-		if (msg->type != CARLINKIT_WIRE_PLUGGED)
-			continue;
-		if (payload_u32(msg, 0) == CARLINKIT_PHONE_WIRE_CARPLAY)
-			type = CARLINKIT_PHONE_CARPLAY;
-		else if (payload_u32(msg, 0) == CARLINKIT_PHONE_WIRE_AA)
-			type = CARLINKIT_PHONE_ANDROID_AUTO;
-	}
-
-	return type;
-}
-
-static void queue_from_dongle(void)
-{
+	FILE *file = fopen(arg, "r");
 	struct carlinkit_header hdr;
+	struct message msg;
 	uint8_t *buf;
-	size_t i;
+	int ret = -1;
 
-	for (i = 0; i < message_count; i++) {
-		struct message *msg = &messages[i];
-
-		if (msg->to_dongle)
+	while (file && !atomic_load(&feed_stop) &&
+	       (ret = read_message(file, &msg)) == 1) {
+		if (msg.to_dongle) {
+			free(msg.payload);
 			continue;
+		}
 
-		buf = malloc(sizeof(hdr) + msg->len);
+		buf = malloc(sizeof(hdr) + msg.len);
 		if (!buf)
 			abort();
 		carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
-		carlinkit_set_type(&hdr, msg->type);
-		carlinkit_set_length(&hdr, (uint32_t)msg->len);
+		carlinkit_set_type(&hdr, msg.type);
+		carlinkit_set_length(&hdr, (uint32_t)msg.len);
 		memcpy(buf, &hdr, sizeof(hdr));
-		memcpy(buf + sizeof(hdr), msg->payload, msg->len);
-		fake_usb_queue_read(buf, sizeof(hdr) + msg->len, 0);
+		memcpy(buf + sizeof(hdr), msg.payload, msg.len);
+		free(msg.payload);
+
+		while (!fake_usb_try_queue_read(buf, sizeof(hdr) + msg.len,
+						0) &&
+		       !atomic_load(&feed_stop))
+			usleep(1000);
 		free(buf);
 	}
+	if (file)
+		fclose(file);
+	if (ret < 0)
+		atomic_store(&feed_failed, true);
+
+	return NULL;
 }
 
 /* The time in the settings differs from run to run: make its digits 0 */
@@ -260,10 +299,10 @@ static bool writes_match(void)
 	size_t total;
 	size_t i;
 
-	for (i = 0; i < message_count; i++) {
-		struct message *msg = &messages[i];
+	for (i = 0; i < sent_count; i++) {
+		struct message *msg = &sent[i];
 
-		if (!msg->to_dongle || msg->type == CARLINKIT_WIRE_HEARTBEAT)
+		if (msg->type == CARLINKIT_WIRE_HEARTBEAT)
 			continue;
 
 		do {
@@ -321,16 +360,23 @@ static bool wait_for(atomic_int *value, int wanted)
 	return false;
 }
 
-static void replay(const char *path)
+static void replay(char *path)
 {
 	struct carlinkit_config config;
-	struct carlinkit_stats stats;
+	struct carlinkit_stats stats = { 0 };
+	enum carlinkit_phone_type phone;
 	struct carlinkit_ctx *ctx;
+	pthread_t feeder;
+	bool complete;
+	bool matched;
+	int started;
 
-	ASSERT_TRUE(load_recording(path));
+	ASSERT_TRUE(scan_recording(path));
 
 	atomic_store(&phone_type, -1);
 	atomic_store(&video_frames, 0);
+	atomic_store(&feed_stop, false);
+	atomic_store(&feed_failed, false);
 
 	recorded_config(&config);
 	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
@@ -338,38 +384,40 @@ static void replay(const char *path)
 	ASSERT_NOT_NULL(ctx);
 	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
 
-	queue_from_dongle();
-	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
-	ASSERT_TRUE(wait_for(&video_frames,
-			     (int)count_messages(false, CARLINKIT_WIRE_VIDEO)));
-
-	ASSERT_EQ(atomic_load(&phone_type), (int)recorded_phone());
-	ASSERT_EQ(carlinkit_get_phone_type(ctx), recorded_phone());
-	ASSERT_EQ(carlinkit_get_stats(ctx, &stats), CARLINKIT_OK);
-	ASSERT_EQ(stats.protocol_errors, 0);
-	ASSERT_EQ(stats.usb_read_errors, 0);
+	/* Everything up to the join runs whatever happens, so that the
+	 * thread never outlives the test */
+	pthread_create(&feeder, NULL, feed_thread, path);
+	started = carlinkit_start(ctx, &callbacks);
+	complete = started == CARLINKIT_OK &&
+		   wait_for(&video_frames, recorded_videos);
+	phone = carlinkit_get_phone_type(ctx);
+	carlinkit_get_stats(ctx, &stats);
+	atomic_store(&feed_stop, true);
+	pthread_join(feeder, NULL);
 
 	/* A recording ends with the disconnect */
 	carlinkit_disconnect(ctx);
-	ASSERT_TRUE(writes_match());
-
+	matched = writes_match();
 	carlinkit_ctx_free(ctx);
 	carlinkit_exit();
+
+	ASSERT_EQ(started, CARLINKIT_OK);
+	ASSERT_TRUE(!atomic_load(&feed_failed));
+	ASSERT_TRUE(complete);
+	ASSERT_EQ(atomic_load(&phone_type), (int)recorded_phone);
+	ASSERT_EQ(phone, recorded_phone);
+	ASSERT_EQ(stats.protocol_errors, 0);
+	ASSERT_EQ(stats.usb_read_errors, 0);
+	ASSERT_TRUE(matched);
 	PASS();
 }
 
-void test_replay(void)
+static void replay_directory(const char *dir_path)
 {
-	const char *dir_path = getenv("CARLINKIT_RECORDINGS");
 	char path[1024];
 	struct dirent *entry;
 	size_t len;
 	DIR *dir;
-
-	if (!dir_path) {
-		printf("  none: CARLINKIT_RECORDINGS names no directory\n");
-		return;
-	}
 
 	dir = opendir(dir_path);
 	if (!dir) {
@@ -388,8 +436,17 @@ void test_replay(void)
 		printf("  %-50s ", entry->d_name);
 		snprintf(path, sizeof(path), "%s/%s", dir_path, entry->d_name);
 		replay(path);
-		free_messages();
+		free_sent();
 	}
 
 	closedir(dir);
+}
+
+void test_replay(void)
+{
+	const char *dir_path = getenv("CARLINKIT_RECORDINGS");
+
+	replay_directory(RECORDINGS_DIR);
+	if (dir_path)
+		replay_directory(dir_path);
 }

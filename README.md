@@ -61,7 +61,7 @@ The tests use a fake USB layer and need no dongle:
 ctest --test-dir build --output-on-failure
 ```
 
-To replay recordings made with `carlinkit_record`, name their directory. Each is read back in through the fake dongle, and the test checks that the library sends what it sent then:
+The tests replay a made-up session from `tests/recordings`. To replay recordings made with `carlinkit_record` as well, name their directory. Each is read back in through the fake dongle, and the test checks that the library sends what it sent then:
 
 ```bash
 CARLINKIT_RECORDINGS=~/recordings build/tests/carlinkit_lifecycle_tests

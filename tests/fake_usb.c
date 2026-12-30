@@ -17,7 +17,7 @@
 #include "fake_usb.h"
 #include "internal.h"
 
-#define MAX_CHUNKS  4096
+#define MAX_CHUNKS  64
 #define PACKET_SIZE 512
 #define MAX_HANDLES 128
 #define WRITE_US    2000
@@ -42,6 +42,8 @@ struct chunk {
 	unsigned int delay_ms;
 };
 
+/* A ring: chunk_head and chunk_tail count up, and a chunk's slot is its
+ * number modulo MAX_CHUNKS */
 static struct chunk chunks[MAX_CHUNKS];
 static size_t chunk_head;
 static size_t chunk_tail;
@@ -266,14 +268,17 @@ int fake_usb_hotplug_count(void)
 	return atomic_load(&hotplug_count);
 }
 
-void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms)
+bool fake_usb_try_queue_read(const void *data, size_t len,
+			     unsigned int delay_ms)
 {
 	struct chunk *chunk;
 
 	pthread_mutex_lock(&chunk_lock);
-	if (chunk_tail == MAX_CHUNKS)
-		abort();
-	chunk = &chunks[chunk_tail];
+	if (chunk_tail - chunk_head == MAX_CHUNKS) {
+		pthread_mutex_unlock(&chunk_lock);
+		return false;
+	}
+	chunk = &chunks[chunk_tail % MAX_CHUNKS];
 	chunk->data = malloc(len);
 	if (!chunk->data)
 		abort();
@@ -283,13 +288,21 @@ void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms)
 	chunk->delay_ms = delay_ms;
 	chunk_tail++;
 	pthread_mutex_unlock(&chunk_lock);
+
+	return true;
+}
+
+void fake_usb_queue_read(const void *data, size_t len, unsigned int delay_ms)
+{
+	if (!fake_usb_try_queue_read(data, len, delay_ms))
+		abort();
 }
 
 static void discard_reads(void)
 {
 	pthread_mutex_lock(&chunk_lock);
 	while (chunk_head < chunk_tail)
-		free(chunks[chunk_head++].data);
+		free(chunks[chunk_head++ % MAX_CHUNKS].data);
 	chunk_head = 0;
 	chunk_tail = 0;
 	pthread_mutex_unlock(&chunk_lock);
@@ -311,7 +324,7 @@ static int read_chunks(unsigned char *data, size_t length, int *transferred,
 
 	while (ret > 0) {
 		pthread_mutex_lock(&chunk_lock);
-		chunk = &chunks[chunk_head];
+		chunk = &chunks[chunk_head % MAX_CHUNKS];
 		if (chunk_head == chunk_tail || chunk->delay_ms > 0) {
 			if (chunk_head != chunk_tail)
 				chunk->delay_ms--;
