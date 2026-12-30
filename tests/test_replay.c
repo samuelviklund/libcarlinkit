@@ -328,8 +328,8 @@ static void *feed_thread(void *arg)
 	return NULL;
 }
 
-/* The time in the settings differs from run to run: make its digits 0 */
-static void blank_sync_time(uint8_t *payload, size_t len)
+/* Where the digits of the time in the settings begin, or len without one */
+static size_t sync_time_at(const uint8_t *payload, size_t len)
 {
 	static const char key[] = "\"syncTime\":";
 	size_t key_len = sizeof(key) - 1;
@@ -337,16 +337,29 @@ static void blank_sync_time(uint8_t *payload, size_t len)
 
 	for (at = 0; at + key_len <= len; at++) {
 		if (memcmp(payload + at, key, key_len) == 0)
-			break;
+			return at + key_len;
 	}
-	if (at + key_len > len)
-		return; /* no time in these settings */
 
-	for (at += key_len; at < len; at++) {
-		if (payload[at] < '0' || payload[at] > '9')
-			break;
-		payload[at] = '0';
-	}
+	return len;
+}
+
+/*
+ * Whether two settings are the same.  The time in them differs from run to
+ * run, so its digits are left out of the comparison.
+ */
+static bool same_settings(const uint8_t *a, const uint8_t *b, size_t len)
+{
+	size_t start = sync_time_at(a, len);
+	size_t end = start;
+
+	if (sync_time_at(b, len) != start)
+		return false;
+	while (end < len && a[end] >= '0' && a[end] <= '9' && b[end] >= '0' &&
+	       b[end] <= '9')
+		end++;
+
+	return memcmp(a, b, start) == 0 &&
+	       memcmp(a + end, b + end, len - end) == 0;
 }
 
 /*
@@ -388,11 +401,9 @@ static bool writes_match(void)
 			return false;
 		}
 		compared = MIN(msg->kept, sizeof(buf) - sizeof(hdr));
-		if (msg->type == CARLINKIT_WIRE_BOX_SETTINGS) {
-			blank_sync_time(payload, compared);
-			blank_sync_time(msg->payload, compared);
-		}
-		if (memcmp(payload, msg->payload, compared) != 0) {
+		if (msg->type == CARLINKIT_WIRE_BOX_SETTINGS ?
+			    !same_settings(payload, msg->payload, compared) :
+			    memcmp(payload, msg->payload, compared) != 0) {
 			printf("(write %zu: payload of 0x%02x differs) ",
 			       written - 1, msg->type);
 			return false;
