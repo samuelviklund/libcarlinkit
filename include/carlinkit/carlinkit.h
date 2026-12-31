@@ -495,8 +495,8 @@ CARLINKIT_API int carlinkit_set_trace_callback(struct carlinkit_ctx *ctx,
  * waits for a callback in progress.
  *
  * The USB reset during carlinkit_connect() is not reported.  A dongle that no
- * application has open may restart every few seconds, which is reported as a
- * disconnect and a connect.
+ * application has open restarts by itself, the tested one every 13 seconds,
+ * which is reported as a disconnect and a connect.
  */
 CARLINKIT_API int carlinkit_hotplug_register(carlinkit_hotplug_cb callback,
 					     void *user);

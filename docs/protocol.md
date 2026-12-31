@@ -346,7 +346,21 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   `"DashboardInfo"` in the settings has 4 set. The tested dongle did not:
   with `"DashboardInfo":7` and a route active in Maps, the same messages
   arrived as without the key, before and after the dongle was unplugged.
-  The dashboard view of CarPlay appears without the key.
+  The dashboard view of CarPlay appears without the key. The dongle's own
+  log says why: it reports an error for the value of `"DashboardInfo"`, and
+  of the messages a phone can send an accessory it then asks the phone for
+  the language, the time and what is playing, and for nothing about a route.
+  Only 7 was tried; the dongle's own application sends 1.
+- **Without a host.** A dongle that is powered and that no host talks to
+  resets its USB side over and over. Its log shows it waiting 10 s and then
+  resetting, 148 times in a row and 12.9 s apart. This is what a hotplug
+  callback sees as a disconnect and a connect.
+- **Command 23.** The dongle's log names the commands it is sent. It has a
+  name for 7 and none for 23, which it logs as unknown, so 23 may do nothing
+  on this firmware.
+- **The dongle's log.** Its web page, at 192.168.50.2 on its own WiFi, hands
+  out a log of the firmware. It holds the names and addresses of the phones
+  it knows and its WiFi password, so it is not for sharing unread.
 
 ## Open questions
 
@@ -357,4 +371,8 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   `Bluetooth_Listen`: the dongle is waiting for a phone on Bluetooth. That
   fits, but nothing ties it to that on the tested dongle.
 - How the dongle chooses between two paired phones in range.
+- Whether a host that connects and does not start within 10 s loses the
+  dongle to the reset it does [without a host](#what-the-tested-dongle-does).
+- Whether another value of `"DashboardInfo"` than 7 is accepted, and whether
+  the dongle then asks the phone for the route.
 - Everything about Android Auto.

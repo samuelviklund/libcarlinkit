@@ -300,8 +300,8 @@ carlinkit_hotplug_unregister();
 The callback runs on its own thread and first reports a dongle that is already
 present, so an application can connect from it in both cases. The USB reset
 during `carlinkit_connect` is not reported. A dongle that no application has
-open may restart every few seconds, which is reported as a disconnect and a
-connect.
+open restarts by itself, the tested one every 13 seconds, which is reported as
+a disconnect and a connect.
 
 ### Logging
 

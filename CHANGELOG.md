@@ -13,6 +13,7 @@
 
 ### Documentation
 
+- `docs/protocol.md` has what the dongle's own log showed: why it sends no navigation data, that it resets its USB side every 13 seconds while no host talks to it, and that it has no name for command 23. The header and the README give that period where they said "every few seconds"
 - `docs/protocol.md` lists the other settings the dongle's own application sends, and says that the tested dongle sends no navigation data
 
 ## 0.17.6
