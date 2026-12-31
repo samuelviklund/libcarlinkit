@@ -35,6 +35,9 @@ void fake_usb_drop_after_reset(int gone_ms);
 /* Let the next write time out after sending part of its data */
 void fake_usb_break_next_write(void);
 
+/* Let the next writes time out without sending any of their data */
+void fake_usb_time_out_writes(int count);
+
 /* Fail the next reads with a stalled endpoint, each until it is cleared */
 void fake_usb_stall_reads(int count);
 

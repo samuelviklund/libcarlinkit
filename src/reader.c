@@ -1174,6 +1174,14 @@ void *carlinkit_reader_thread(void *arg)
 			break;
 		}
 
+		if (atomic_load(&ctx->usb.write_timeouts) >=
+		    CARLINKIT_MAX_WRITE_TIMEOUTS) {
+			log_error("dongle stopped taking data");
+			carlinkit_handle_disconnect(
+				ctx, CARLINKIT_DISCONNECT_TIMEOUT);
+			break;
+		}
+
 		/* Fill buffer with at least a header's worth of data */
 		ret = read_buf_fill(&rb, ctx, sizeof(hdr));
 		if (ret == CARLINKIT_ERR_TIMEOUT) {

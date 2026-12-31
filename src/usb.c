@@ -261,6 +261,7 @@ static int reset_and_reopen(struct carlinkit_usb *usb,
 	pthread_mutex_lock(&usb->write_lock);
 	usb->handle = handle;
 	usb->read_stalls = 0;
+	atomic_store(&usb->write_timeouts, 0);
 	atomic_store(&usb->write_broken, false);
 	pthread_mutex_unlock(&usb->write_lock);
 
@@ -450,6 +451,11 @@ int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 	ret = libusb_bulk_transfer(usb->handle, usb->ep_out, (uint8_t *)data,
 				   (int)MIN(len, (size_t)INT_MAX), &transferred,
 				   (unsigned int)timeout_ms);
+
+	if (ret == 0)
+		atomic_store(&usb->write_timeouts, 0);
+	else if (ret == LIBUSB_ERROR_TIMEOUT && transferred == 0)
+		atomic_fetch_add(&usb->write_timeouts, 1);
 
 	if (ret == LIBUSB_ERROR_PIPE) {
 		log_warn("write endpoint stalled, clearing");

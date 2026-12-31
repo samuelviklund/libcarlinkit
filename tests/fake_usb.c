@@ -3,7 +3,8 @@
  * Fake libusb with a single Carlinkit dongle
  *
  * Defined in the test executable, so these take the place of the real libusb
- * functions.  Reads return queued data and writes always succeed.
+ * functions.  Reads return queued data, and writes succeed unless a
+ * test asks for something else.
  */
 
 #include <pthread.h>
@@ -62,6 +63,7 @@ static struct libusb_device_handle handles[MAX_HANDLES];
 static atomic_int handle_count;
 static atomic_bool unplugged;
 static atomic_bool break_next_write;
+static atomic_int write_timeouts;
 static atomic_int read_stalls;
 static atomic_bool halted;
 static atomic_int drop_ms; /* set until the next reset */
@@ -153,6 +155,11 @@ void fake_usb_drop_after_reset(int ms)
 void fake_usb_break_next_write(void)
 {
 	atomic_store(&break_next_write, true);
+}
+
+void fake_usb_time_out_writes(int count)
+{
+	atomic_store(&write_timeouts, count);
 }
 
 void fake_usb_stall_reads(int count)
@@ -487,6 +494,7 @@ int libusb_open(libusb_device *dev, libusb_device_handle **handle)
 	pthread_mutex_unlock(&write_lock);
 	atomic_store(&unplugged, false);
 	atomic_store(&break_next_write, false);
+	atomic_store(&write_timeouts, 0);
 	atomic_store(&read_stalls, 0);
 	atomic_store(&handles[i].open, true);
 	*handle = &handles[i];
@@ -553,6 +561,10 @@ int libusb_bulk_transfer(libusb_device_handle *handle, unsigned char endpoint,
 		else
 			ret = read_chunks(data, (size_t)length, transferred,
 					  timeout);
+	} else if (atomic_load(&write_timeouts) > 0) {
+		atomic_fetch_sub(&write_timeouts, 1);
+		usleep(timeout * 1000);
+		ret = LIBUSB_ERROR_TIMEOUT;
 	} else {
 		usleep(WRITE_US);
 		pthread_mutex_lock(&write_lock);

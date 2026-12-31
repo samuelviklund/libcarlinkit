@@ -64,6 +64,13 @@
 #define CARLINKIT_MAX_VOLUME_RAMP_S 10.0f
 
 /*
+ * Give up on the connection after this many writes in a row have timed out: a
+ * dongle that hangs stays on the bus, and reads from it look like those from
+ * one that has nothing to send
+ */
+#define CARLINKIT_MAX_WRITE_TIMEOUTS 3
+
+/*
  * Maximum payload size (16 MiB) - reject messages claiming more than this
  */
 #define CARLINKIT_MAX_PAYLOAD_SIZE (16 * 1024 * 1024)
@@ -101,6 +108,7 @@ struct carlinkit_usb {
 	pthread_mutex_t write_lock;
 	atomic_bool write_broken; /* a message was only partly sent */
 	int read_stalls;	  /* in a row; only used by the reader thread */
+	atomic_int write_timeouts; /* in a row */
 };
 
 int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,

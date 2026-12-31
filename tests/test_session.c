@@ -629,6 +629,68 @@ static void test_partial_write(void)
 	PASS();
 }
 
+/* A dongle that hangs stays on the bus: only the heartbeat notices */
+static void test_hung_dongle(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(hung_dongle_ends_connection);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ctx->config.timeouts.usb_write_ms = 20;
+	ctx->config.timeouts.heartbeat_ms = 50;
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	fake_usb_time_out_writes(INT_MAX);
+	ASSERT_TRUE(wait_until(&disconnect_reason, -1));
+	ASSERT_EQ(atomic_load(&disconnect_reason),
+		  CARLINKIT_DISCONNECT_TIMEOUT);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_DISCONNECTED);
+
+	/* The timeouts before do not count against the new connection */
+	atomic_store(&disconnect_reason, -1);
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+	usleep(300000);
+	ASSERT_EQ(atomic_load(&disconnect_reason), -1);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* Only write timeouts in a row end the connection */
+static void test_write_timeouts_in_a_row(void)
+{
+	struct carlinkit_ctx *ctx;
+	int round, i;
+
+	TEST(write_timeouts_in_a_row);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ctx->config.timeouts.usb_write_ms = 20;
+	ctx->config.timeouts.heartbeat_ms = 0;
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	for (round = 0; round < 2; round++) {
+		fake_usb_time_out_writes(CARLINKIT_MAX_WRITE_TIMEOUTS - 1);
+		for (i = 0; i < CARLINKIT_MAX_WRITE_TIMEOUTS - 1; i++)
+			ASSERT_EQ(carlinkit_send_touch(ctx, 1, 1,
+						       CARLINKIT_TOUCH_MOVE),
+				  CARLINKIT_ERR_TIMEOUT);
+		ASSERT_EQ(carlinkit_send_touch(ctx, 1, 1, CARLINKIT_TOUCH_MOVE),
+			  CARLINKIT_OK);
+	}
+
+	/* Longer than the reader takes to look */
+	usleep(300000);
+	ASSERT_EQ(atomic_load(&disconnect_reason), -1);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 static void test_drop_after_reset(void)
 {
 	struct carlinkit_ctx *ctx;
@@ -1039,6 +1101,8 @@ void test_session(void)
 	test_stop_in_callback();
 	test_unplug();
 	test_partial_write();
+	test_hung_dongle();
+	test_write_timeouts_in_a_row();
 	test_drop_after_reset();
 	test_read_stall();
 	test_input_and_stats();

@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- A dongle that hangs but stays on USB is noticed. After three writes in a row that time out the connection ends, and `on_disconnect` gets `CARLINKIT_DISCONNECT_TIMEOUT`. Before, reads from such a dongle looked like those from one with nothing to send, and the state stayed at streaming for good. With the defaults the heartbeat finds it in about 9 seconds; without a heartbeat only what the application sends does
+
 ### Tests
 
+- The fake USB can let writes time out. Two tests use it: a dongle that hangs ends the connection, which can be opened again, and timeouts with a write that succeeds in between do not
 - The replay test reads a recording to its end before it compares. It stopped once it had counted the frames and events it expected, so a message near the end that told the application something more went unnoticed. Two tests with a made-up long ending hold this in place
 
 ### Documentation
