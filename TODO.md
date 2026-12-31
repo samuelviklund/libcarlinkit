@@ -120,6 +120,8 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       an attempt, 0x26 unknown (empty, during init). Decide whether to
       report the list and the addresses to the application. Test with two
       paired phones in range first, to see how the dongle chooses.
+- [x] Navigation data (turn-by-turn) from the dongle: looked into, and the
+      tested dongle does not send it. See `docs/protocol.md`.
 
 ---
 

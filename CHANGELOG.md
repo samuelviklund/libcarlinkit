@@ -6,6 +6,10 @@
 
 - The replay test reads a recording to its end before it compares. It stopped once it had counted the frames and events it expected, so a message near the end that told the application something more went unnoticed. Two tests with a made-up long ending hold this in place
 
+### Documentation
+
+- `docs/protocol.md` lists the other settings the dongle's own application sends, and says that the tested dongle sends no navigation data
+
 ## 0.17.6
 
 ### Bug Fixes

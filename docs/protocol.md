@@ -98,6 +98,9 @@ Differences from the dongle's own application:
 - Before the icon it sends 0x14 with two u32, the id of a car brand and 0. The
   library does not send 0x14. The tested dongle was not seen to send one
   either: other hosts can read a 0x14 that arrives, the application cannot.
+- Its settings JSON also has `"HiCarConnectMode"`, `"GNSSCapability":7`,
+  `"DashboardInfo":1` and `"UseBTPhone"` (0 or 1). The library sends none of
+  them.
 
 Night mode and the charge mode are not tested.
 
@@ -338,6 +341,12 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
 - **Charging.** The phone called the dongle a slow charger while CarPlay ran
   over the cable, with 0, 1 or 2 in `/tmp/charge_mode`, and stopped saying so
   when the host closed the connection.
+- **Navigation data.** Other models are reported to send turn-by-turn data
+  as JSON in a Media message (0x2A) with 200 as its u32, once
+  `"DashboardInfo"` in the settings has 4 set. The tested dongle did not:
+  with `"DashboardInfo":7` and a route active in Maps, the same messages
+  arrived as without the key, before and after the dongle was unplugged.
+  The dashboard view of CarPlay appears without the key.
 
 ## Open questions
 
