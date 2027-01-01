@@ -123,6 +123,30 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] Navigation data (turn-by-turn) from the dongle: looked into, and the
       tested dongle does not send it. See `docs/protocol.md`.
 
+### What the dongle says about itself and its phones
+
+- [ ] Read the settings (0x19) and the paired list (0x12) that the dongle
+      sends, with a JSON parser that takes a length and follows objects and
+      arrays. `json_get_string` and `json_get_int` find one key in
+      terminated text and cannot tell the entries of `DevList` apart.
+- [ ] Keep what is read in three parts that live differently: the dongle
+      (for one USB connection), the paired phones, and the phone that is
+      connected (until it leaves, is replaced or the dongle is reset). A
+      key that is missing changes nothing; an empty `DevList` may mean an
+      empty list, to be checked on hardware. 0x02 and 0x04 still decide
+      whether a phone is there.
+- [ ] Report the fields that were seen on hardware to the application,
+      through the callbacks and the sync queue. Look at the ABI before a
+      public struct grows. The phone's `btName` must not end up in the
+      dongle's `bt_name`.
+- [ ] Show the model, the hardware version and the WiFi channel in
+      `carlinkit_dongle_info`.
+- [ ] Tests from the made-up recording: 0x02 must not clear a link type
+      that came before it, and a 0x19 with an empty `DevList` must not
+      empty the list that 0x12 gave.
+- [ ] A phone of a kind that is not supported is reported as
+      `CARLINKIT_PHONE_NONE`, which looks like a phone that left.
+
 ---
 
 ## Backlog / Low

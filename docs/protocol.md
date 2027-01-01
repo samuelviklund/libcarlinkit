@@ -109,8 +109,9 @@ Night mode and the charge mode are not tested.
 Seven u32: width, height, frames per second, 5 (H.264), 49152 (largest
 packet), 2 and 2. The frames per second are the most the phone sends, see
 [What the tested dongle does](#what-the-tested-dongle-does). The meaning of the last two comes from node-CarPlay
-(`iBoxVersion` and `phoneWorkMode`). The dongle answers with an Open of its
-own, which the library only logs.
+(`iBoxVersion` and `phoneWorkMode`); `/etc/box_version` in firmware
+2023.10.11.1035 holds a u32 of 2 as well. The dongle answers with an Open of
+its own, which the library only logs.
 
 ### Files (0x99)
 
@@ -126,6 +127,12 @@ The icon, when set, goes to `/etc/icon_120x120.png`, `/etc/icon_180x180.png` and
 `oemIconVisible = 1`, `name = <box name>`, `oemIconPath = /etc/oem_icon.png` and,
 with a label, `oemIconLabel = <label>`. Every line ends in a newline and the
 file in a NUL.
+
+The library never writes `/etc/oem_icon.png`, the path it names in
+`airplay.conf`. In an unpacked copy of firmware 2023.10.11.1035 that is a file
+of its own, 256 by 256, and the three `icon_` names are links to one image of
+120 by 120, `/etc/boa/images/carlogo.png`. What the dongle does with an icon
+it is sent is not known.
 
 ### Settings (0x19)
 
@@ -371,6 +378,8 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   `Bluetooth_Listen`: the dongle is waiting for a phone on Bluetooth. That
   fits, but nothing ties it to that on the tested dongle.
 - How the dongle chooses between two paired phones in range.
+- Whether the phone shows the icon that is sent, or only the label, see
+  [Files](#files-0x99).
 - Whether a host that connects and does not start within 10 s loses the
   dongle to the reset it does [without a host](#what-the-tested-dongle-does).
 - Whether another value of `"DashboardInfo"` than 7 is accepted, and whether
