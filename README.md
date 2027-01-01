@@ -1,5 +1,9 @@
 # libcarlinkit
 
+[![CI](https://github.com/samuelviklund/libcarlinkit/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/samuelviklund/libcarlinkit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/samuelviklund/libcarlinkit)](https://github.com/samuelviklund/libcarlinkit/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/samuelviklund/libcarlinkit)](LICENSE)
+
 A C library for communicating with Carlinkit USB dongles. It receives the video and audio of a CarPlay session and sends touch and key input back. See [Tested with](#tested-with) for what has been run on real hardware: Android Auto is implemented but untested.
 
 ## Features
