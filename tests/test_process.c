@@ -1551,6 +1551,30 @@ static void test_info_phone_replaced(void)
 	PASS();
 }
 
+/* Resetting the statistics also forgets the messages the queue dropped */
+static void test_reset_stats_drops(void)
+{
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_stats stats;
+
+	TEST(reset_stats_drops);
+	ASSERT_NOT_NULL(ctx);
+
+	ctx->msg_queue.drops = 3;
+	carlinkit_stats_protocol_error(&ctx->stats);
+	ASSERT_EQ(carlinkit_get_stats(ctx, &stats), CARLINKIT_OK);
+	ASSERT_EQ(stats.queue_drops, 3);
+	ASSERT_EQ(stats.protocol_errors, 1);
+
+	carlinkit_reset_stats(ctx);
+	ASSERT_EQ(carlinkit_get_stats(ctx, &stats), CARLINKIT_OK);
+	ASSERT_EQ(stats.queue_drops, 0);
+	ASSERT_EQ(stats.protocol_errors, 0);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 /* What is kept reaches the queue, and the dongle's part the getter */
 static void test_info_queue(void)
 {
@@ -2060,6 +2084,7 @@ void test_process(void)
 	test_info_phone();
 	test_info_phone_replaced();
 	test_info_queue();
+	test_reset_stats_drops();
 
 	/* Callback delivery */
 	test_callback_streams();

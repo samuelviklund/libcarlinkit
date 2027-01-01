@@ -67,7 +67,7 @@ void carlinkit_info_phone_reset(struct carlinkit_ctx *ctx)
 }
 
 /*
- * Forget everything, as when the connection to the dongle ends
+ * Forget what the settings messages and the list of phones said
  */
 void carlinkit_info_reset(struct carlinkit_ctx *ctx)
 {
@@ -81,6 +81,22 @@ void carlinkit_info_reset(struct carlinkit_ctx *ctx)
 	set_paired(info, NULL, 0);
 	clear_phone(info);
 	pthread_mutex_unlock(&ctx->state_lock);
+}
+
+/*
+ * Forget everything one dongle said, the strings it sent in messages of
+ * their own included, as when the connection to it ends
+ */
+void carlinkit_info_connection_reset(struct carlinkit_ctx *ctx)
+{
+	pthread_mutex_lock(&ctx->state_lock);
+	set_string(&ctx->dongle_firmware_version, NULL);
+	set_string(&ctx->dongle_bt_address, NULL);
+	set_string(&ctx->dongle_bt_name, NULL);
+	set_string(&ctx->dongle_wifi_name, NULL);
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	carlinkit_info_reset(ctx);
 }
 
 /*

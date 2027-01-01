@@ -159,6 +159,26 @@ static void test_queue_overflow_keeps_notifications(void)
 }
 
 /* Audio is dropped from the middle and the end of the queue as well */
+/* A new session does not count what the last one dropped */
+static void test_queue_reset_forgets_drops(void)
+{
+	struct carlinkit_msg_queue queue;
+	struct carlinkit_msg msg = { .type = CARLINKIT_MSG_VIDEO };
+	size_t i;
+
+	TEST(queue_reset_forgets_drops);
+	ASSERT_EQ(carlinkit_queue_init(&queue), CARLINKIT_OK);
+	for (i = 0; i < CARLINKIT_QUEUE_MAX_SIZE + 3; i++)
+		carlinkit_queue_push(&queue, &msg);
+	ASSERT_EQ(queue.drops, 3);
+
+	carlinkit_queue_reset(&queue);
+	ASSERT_EQ(queue.drops, 0);
+
+	carlinkit_queue_free(&queue);
+	PASS();
+}
+
 static void test_queue_overflow_drops_audio_anywhere(void)
 {
 	struct carlinkit_msg_queue queue;
@@ -318,6 +338,7 @@ void test_queue(void)
 	test_queue_empty_pop();
 	test_queue_fifo_order();
 	test_queue_overflow_drops();
+	test_queue_reset_forgets_drops();
 	test_queue_overflow_newest_retained();
 	test_queue_overflow_keeps_notifications();
 	test_queue_overflow_drops_audio_anywhere();

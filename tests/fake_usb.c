@@ -20,7 +20,7 @@
 
 #define MAX_CHUNKS  64
 #define PACKET_SIZE 512
-#define MAX_HANDLES 128
+#define MAX_HANDLES 256
 #define WRITE_US    2000
 #define RELEASE_US  10000
 #define WRITE_KEPT  256
@@ -62,7 +62,8 @@ static struct libusb_device device;
 static struct libusb_device_handle handles[MAX_HANDLES];
 static atomic_int handle_count;
 static atomic_bool unplugged;
-static atomic_bool break_next_write;
+/* The error the next write ends in after half its data, or 0 */
+static atomic_int break_next_write;
 static atomic_int write_timeouts;
 static atomic_int read_stalls;
 static atomic_bool halted;
@@ -154,7 +155,12 @@ void fake_usb_drop_after_reset(int ms)
 
 void fake_usb_break_next_write(void)
 {
-	atomic_store(&break_next_write, true);
+	atomic_store(&break_next_write, LIBUSB_ERROR_TIMEOUT);
+}
+
+void fake_usb_fail_next_write(void)
+{
+	atomic_store(&break_next_write, LIBUSB_ERROR_IO);
 }
 
 void fake_usb_time_out_writes(int count)
@@ -493,7 +499,7 @@ int libusb_open(libusb_device *dev, libusb_device_handle **handle)
 	write_count = 0;
 	pthread_mutex_unlock(&write_lock);
 	atomic_store(&unplugged, false);
-	atomic_store(&break_next_write, false);
+	atomic_store(&break_next_write, 0);
 	atomic_store(&write_timeouts, 0);
 	atomic_store(&read_stalls, 0);
 	atomic_store(&handles[i].open, true);
@@ -574,10 +580,9 @@ int libusb_bulk_transfer(libusb_device_handle *handle, unsigned char endpoint,
 		write_count++;
 		pthread_mutex_unlock(&write_lock);
 		*transferred = length;
-		if (atomic_exchange(&break_next_write, false)) {
+		ret = atomic_exchange(&break_next_write, 0);
+		if (ret)
 			*transferred = length / 2;
-			ret = LIBUSB_ERROR_TIMEOUT;
-		}
 	}
 	if (!atomic_load(&handle->open))
 		atomic_fetch_add(&misuse, 1);

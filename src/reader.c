@@ -983,14 +983,14 @@ static int read_payload(struct read_buffer *rb, struct carlinkit_ctx *ctx,
 	int ret;
 
 	while (len > 0) {
+		/* Also while data keeps coming, which a stop must not wait out */
+		if (!atomic_load(&ctx->reader_running))
+			return CARLINKIT_ERR_INTERRUPTED;
+
 		ret = read_buf_fill(rb, ctx, 1);
-		if (ret == CARLINKIT_ERR_TIMEOUT) {
-			if (!atomic_load(&ctx->reader_running))
-				return CARLINKIT_ERR_INTERRUPTED;
-			if (carlinkit_get_time_ms() - last_data_ms <
-			    PAYLOAD_STALL_MS)
-				continue;
-		}
+		if (ret == CARLINKIT_ERR_TIMEOUT &&
+		    carlinkit_get_time_ms() - last_data_ms < PAYLOAD_STALL_MS)
+			continue;
 		if (ret < 0)
 			return ret;
 

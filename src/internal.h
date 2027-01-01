@@ -144,6 +144,7 @@ int carlinkit_queue_init(struct carlinkit_msg_queue *queue);
 void carlinkit_queue_free(struct carlinkit_msg_queue *queue);
 void carlinkit_queue_close(struct carlinkit_msg_queue *queue);
 void carlinkit_queue_reset(struct carlinkit_msg_queue *queue);
+void carlinkit_queue_reset_drops(struct carlinkit_msg_queue *queue);
 int carlinkit_queue_push(struct carlinkit_msg_queue *queue,
 			 const struct carlinkit_msg *msg);
 int carlinkit_queue_pop(struct carlinkit_msg_queue *queue,
@@ -329,6 +330,7 @@ void carlinkit_info_paired_free(struct carlinkit_paired_phone *paired,
 				size_t count);
 void carlinkit_info_phone_reset(struct carlinkit_ctx *ctx);
 void carlinkit_info_reset(struct carlinkit_ctx *ctx);
+void carlinkit_info_connection_reset(struct carlinkit_ctx *ctx);
 
 /*
  * Internal helpers (non-static for testability)

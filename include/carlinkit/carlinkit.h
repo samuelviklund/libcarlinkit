@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 18
-#define CARLINKIT_VERSION_PATCH 0
+#define CARLINKIT_VERSION_PATCH 1
 
 /*
  * Error codes
@@ -607,6 +607,12 @@ carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
  * with the defaults it can block for about a minute.  It returns CARLINKIT_OK
  * when a phone connects, and also when none did but the dongle is streaming:
  * a phone that connects later is still reported through on_phone.
+ *
+ * carlinkit_stop() forgets the phone.  The dongle does not announce it again
+ * to a session that is started anew, and sends it no video, so the next
+ * carlinkit_start() waits for a phone as the first did and resets the dongle
+ * to get it back.  With phone_retries at 0 it is not reset: call
+ * carlinkit_disconnect() and carlinkit_connect() before starting again.
  *
  * Callbacks for data from the dongle run on the thread that reads from USB.
  * Nothing more is read until they return, so slow work such as video decoding

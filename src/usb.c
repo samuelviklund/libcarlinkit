@@ -462,9 +462,8 @@ int carlinkit_usb_write_locked(struct carlinkit_usb *usb, const uint8_t *data,
 		libusb_clear_halt(usb->handle, usb->ep_out);
 	}
 
-	if ((ret == 0 || ret == LIBUSB_ERROR_TIMEOUT ||
-	     ret == LIBUSB_ERROR_PIPE) &&
-	    transferred > 0 && (size_t)transferred < len) {
+	/* Whatever ended it: the dongle has part of a message */
+	if (transferred > 0 && (size_t)transferred < len) {
 		log_error("partial write: %d/%zu", transferred, len);
 		atomic_store(&usb->write_broken, true);
 		return CARLINKIT_ERR_IO;

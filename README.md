@@ -486,7 +486,7 @@ void on_dongle_info(struct carlinkit_ctx *ctx,
 
 callbacks.on_dongle_info = on_dongle_info;
 
-/* Or query cached info at any time */
+/* Or ask for what the connected dongle has sent so far */
 struct carlinkit_dongle_info info;
 carlinkit_get_dongle_info(ctx, &info);
 /* ... use info ... */

@@ -94,6 +94,17 @@ void carlinkit_queue_reset(struct carlinkit_msg_queue *queue)
 	pthread_mutex_lock(&queue->lock);
 	discard_messages(queue);
 	queue->closed = false;
+	queue->drops = 0;
+	pthread_mutex_unlock(&queue->lock);
+}
+
+/*
+ * Start counting dropped messages anew
+ */
+void carlinkit_queue_reset_drops(struct carlinkit_msg_queue *queue)
+{
+	pthread_mutex_lock(&queue->lock);
+	queue->drops = 0;
 	pthread_mutex_unlock(&queue->lock);
 }
 

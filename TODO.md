@@ -147,6 +147,11 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       structs grew, which the new minor version allows.
 - [x] Show the box type, the product type, the hardware version and the
       WiFi channel in `carlinkit_dongle_info`.
+- [x] What the dongle sends when a session is stopped and started again
+      without a reset, seen on hardware: all it says about itself and the
+      list of phones again, but no 0x02, and in 12 s no video, audio or
+      media information. `carlinkit_stop()` now forgets the phone, so the
+      next start waits and resets the dongle (0.18.1).
 - [x] All three parts were seen on hardware through
       `carlinkit_dongle_info`, with a CarPlay phone on a cable.
 - [ ] See a phone on wireless, which has an address and a name in

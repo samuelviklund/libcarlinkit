@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.18.1
+
+### Bug Fixes
+
+- What a dongle said about itself is forgotten when the connection to it ends. The firmware version, the Bluetooth address and the two names were kept until the context was freed, so after a reconnect, or with another dongle, `on_dongle_info` and `carlinkit_get_dongle_info()` gave old values next to new ones
+- A write that fails after part of its data was sent ends the connection, whatever the error. Only a timeout or a stall did, and after another error the dongle would have taken the next message for the rest of that one
+- `carlinkit_stop()`, `carlinkit_disconnect()` and `carlinkit_ctx_free()` no longer wait for a payload that keeps arriving a little at a time. The reader only looked for the stop when a read timed out
+- `carlinkit_stop()` forgets the phone. A session started again without a reset was told at once that the phone was there, and `carlinkit_get_phone_type()` said so after the stop, while the dongle neither announced the phone again nor sent any video. The next `carlinkit_start()` now waits for a phone and resets the dongle as the first one does
+- `queue_drops` starts from zero with each session and after `carlinkit_reset_stats()`, as the other statistics do
+
+### Tests
+
+- A test for each of the five, and the fake USB can fail a write partway with an I/O error. The fake USB hands out 256 device handles in a run instead of 128, which the tests had come to use up
+
 ## 0.18.0
 
 Applications must be built again: `struct carlinkit_dongle_info`, `struct carlinkit_callbacks` and `struct carlinkit_msg` have grown.

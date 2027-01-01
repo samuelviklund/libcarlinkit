@@ -310,6 +310,39 @@ static void test_restart_after_stopped_attempt(void)
 	PASS();
 }
 
+/*
+ * A stop forgets the phone.  The dongle does not announce it again when the
+ * session is started anew, so the start waits and resets the dongle for it.
+ */
+static void test_restart_after_phone(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int opens;
+
+	TEST(restart_after_phone_waits_again);
+	ctx = connect_ctx_retries(300, 1);
+	ASSERT_NOT_NULL(ctx);
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(100000);
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
+	pthread_join(thread, NULL);
+	ASSERT_EQ(start_result, CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_CARPLAY);
+
+	ASSERT_EQ(carlinkit_stop(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_NONE);
+
+	opens = fake_usb_open_count();
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_open_count(), opens + 2);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_NONE);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 /* The longest wait can still be extended, and cancelled */
 static void test_longest_wait_extended(void)
 {
@@ -624,6 +657,67 @@ static void test_partial_write(void)
 	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
 	ASSERT_EQ(carlinkit_send_touch(ctx, 1, 1, CARLINKIT_TOUCH_DOWN),
 		  CARLINKIT_OK);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* So does a write that fails partway with another error than a timeout */
+static void test_partial_write_error(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(partial_write_error_ends_connection);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	fake_usb_fail_next_write();
+	ASSERT_EQ(carlinkit_send_touch(ctx, 1, 1, CARLINKIT_TOUCH_DOWN),
+		  CARLINKIT_ERR_IO);
+	ASSERT_TRUE(wait_until(&disconnect_reason, -1));
+	ASSERT_EQ(atomic_load(&disconnect_reason),
+		  CARLINKIT_DISCONNECT_USB_ERROR);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* What one dongle said is not kept for the next connection */
+static void test_dongle_info_forgotten(void)
+{
+	struct carlinkit_dongle_info info = { 0 };
+	struct carlinkit_ctx *ctx;
+	int waited_ms;
+
+	TEST(dongle_info_forgotten_on_disconnect);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+
+	queue_message(CARLINKIT_WIRE_BT_ADDR, "00:11:22:33:44:55", 17);
+	queue_message(CARLINKIT_WIRE_BT_DEVICE_NAME, "Dongle", 6);
+	queue_message(CARLINKIT_WIRE_WIFI_DEVICE_NAME, "Dongle-wifi", 11);
+	queue_message(CARLINKIT_WIRE_SOFTWARE_VERSION, "2.0.1", 5);
+	for (waited_ms = 0; waited_ms < 2000; waited_ms += 10) {
+		carlinkit_dongle_info_free(&info);
+		ASSERT_EQ(carlinkit_get_dongle_info(ctx, &info), CARLINKIT_OK);
+		if (info.firmware_version)
+			break;
+		usleep(10000);
+	}
+	ASSERT_NOT_NULL(info.firmware_version);
+	ASSERT_NOT_NULL(info.bt_address);
+	ASSERT_NOT_NULL(info.bt_name);
+	ASSERT_NOT_NULL(info.wifi_name);
+	carlinkit_dongle_info_free(&info);
+
+	ASSERT_EQ(carlinkit_disconnect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_get_dongle_info(ctx, &info), CARLINKIT_OK);
+	ASSERT_NULL(info.firmware_version);
+	ASSERT_NULL(info.bt_address);
+	ASSERT_NULL(info.bt_name);
+	ASSERT_NULL(info.wifi_name);
 
 	free_ctx(ctx);
 	PASS();
@@ -1089,6 +1183,7 @@ void test_session(void)
 	test_start_waits_for_connecting_phone();
 	test_start_resets_after_failed_attempt();
 	test_restart_after_stopped_attempt();
+	test_restart_after_phone();
 	test_longest_wait_extended();
 	test_disconnect_cancels_wait();
 	test_disconnect_cancels_retry();
@@ -1101,6 +1196,8 @@ void test_session(void)
 	test_stop_in_callback();
 	test_unplug();
 	test_partial_write();
+	test_partial_write_error();
+	test_dongle_info_forgotten();
 	test_hung_dongle();
 	test_write_timeouts_in_a_row();
 	test_drop_after_reset();

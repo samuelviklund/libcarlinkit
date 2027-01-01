@@ -665,11 +665,7 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 
 	/* Free resources */
 	free(ctx->send_buf);
-	free(ctx->dongle_firmware_version);
-	free(ctx->dongle_bt_address);
-	free(ctx->dongle_bt_name);
-	free(ctx->dongle_wifi_name);
-	carlinkit_info_reset(ctx);
+	carlinkit_info_connection_reset(ctx);
 	carlinkit_media_reset(ctx);
 	free((void *)ctx->config.oem_icon.data);
 	free((void *)ctx->config.oem_icon.label);
@@ -816,7 +812,7 @@ static void close_connection(struct carlinkit_ctx *ctx)
 
 	stop_threads(ctx);
 	carlinkit_usb_close(&ctx->usb);
-	carlinkit_info_reset(ctx);
+	carlinkit_info_connection_reset(ctx);
 
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
@@ -846,9 +842,14 @@ static void stop_streaming(struct carlinkit_ctx *ctx)
 {
 	stop_threads(ctx);
 
-	/* An attempt seen in this session says nothing about the next one */
+	/*
+	 * Neither an attempt nor a phone seen in this session says anything
+	 * about the next one: the dongle does not announce the phone again
+	 */
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_connecting = false;
+	ctx->phone_plugged = false;
+	ctx->phone_type = CARLINKIT_PHONE_NONE;
 	pthread_mutex_unlock(&ctx->state_lock);
 
 	if (carlinkit_get_state(ctx) == CARLINKIT_STATE_STREAMING)
@@ -1356,4 +1357,5 @@ void carlinkit_reset_stats(struct carlinkit_ctx *ctx)
 		return;
 
 	carlinkit_stats_reset(&ctx->stats);
+	carlinkit_queue_reset_drops(&ctx->msg_queue);
 }

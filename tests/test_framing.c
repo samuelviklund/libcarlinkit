@@ -184,6 +184,32 @@ static void test_stop_during_payload(void)
 	PASS();
 }
 
+/* Nor does a payload that keeps arriving, a little at a time */
+static void test_stop_during_trickle(void)
+{
+	struct carlinkit_ctx *ctx;
+	uint64_t start_ms;
+	size_t sent;
+
+	TEST(stop_during_trickle);
+	ctx = start_session();
+	ASSERT_NOT_NULL(ctx);
+
+	/* 100 bytes every 50 ms, which is sooner than a read times out */
+	build_frame(1, 5000);
+	fake_usb_queue_read(message, HDR_SIZE + 100, 0);
+	for (sent = HDR_SIZE + 100; sent < HDR_SIZE + 5000; sent += 100)
+		fake_usb_queue_read(message + sent, 100, 50);
+	usleep(300000);
+
+	start_ms = carlinkit_get_time_ms();
+	carlinkit_stop(ctx);
+	ASSERT_TRUE(carlinkit_get_time_ms() - start_ms < 1000);
+
+	end_session(ctx);
+	PASS();
+}
+
 /* No short packet ends the transfer, so libusb reports it as a timeout */
 static void test_payload_packet_multiple(void)
 {
@@ -337,6 +363,7 @@ void test_framing(void)
 	test_payload_stall();
 	test_payload_truncated();
 	test_stop_during_payload();
+	test_stop_during_trickle();
 	test_payload_packet_multiple();
 	test_payload_short_transfer();
 	test_resync_garbage();
