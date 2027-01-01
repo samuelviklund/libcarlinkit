@@ -6,6 +6,7 @@
 #include "test.h"
 #include "internal.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,6 +36,7 @@ static void free_test_ctx(struct carlinkit_ctx *ctx)
 		return;
 	carlinkit_queue_free(&ctx->msg_queue);
 	carlinkit_media_reset(ctx);
+	carlinkit_info_reset(ctx);
 	pthread_mutex_destroy(&ctx->stats.fps_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->dongle_firmware_version);
@@ -1262,6 +1264,288 @@ static void test_dispatch_unknown_type_logged(void)
 	PASS();
 }
 
+/* --- What the dongle says about itself and its phones --- */
+
+static void dispatch_bytes(struct carlinkit_ctx *ctx, uint32_t type,
+			   const char *payload, size_t len)
+{
+	struct carlinkit_header hdr;
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, type);
+	carlinkit_set_length(&hdr, (uint32_t)len);
+	carlinkit_process_message(ctx, &hdr, (const uint8_t *)payload);
+}
+
+static void dispatch_text(struct carlinkit_ctx *ctx, uint32_t type,
+			  const char *text)
+{
+	dispatch_bytes(ctx, type, text, strlen(text));
+}
+
+/* A made-up dongle describes itself, laid out as a real one does */
+static const char info_description[] =
+	"{\"uuid\":\"0123456789abcdef\",\"boxType\":\"XX\","
+	"\"productType\":\"Test_Box\",\"HiCar\":0,"
+	"\"hwVersion\":\"HW-1.0\",\"WiFiChannel\":36,\"CusCode\":\"\","
+	"\"DevList\":[{\n\t\t\"id\":\t\"66:77:88:99:AA:BB\",\n"
+	"\t\t\"type\":\t\"AndroidAuto\",\n\t\t\"name\":\t\"Other one\",\n"
+	"\t\t\"index\":\t\"2\"\n\t}, {\n\t\t\"id\":\t\"00:11:22:33:44:55\",\n"
+	"\t\t\"type\":\t\"CarPlay\",\n\t\t\"name\":\t\"Phone\",\n"
+	"\t\t\"index\":\t\"1\"\n\t}],\"ChannelList\":\"1,6,11,36\"}";
+
+static void test_info_dongle(void)
+{
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_info *info;
+
+	TEST(info_dongle);
+	ASSERT_NOT_NULL(ctx);
+	info = &ctx->info;
+
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, info_description);
+	ASSERT_NOT_NULL(info->box_type);
+	ASSERT_STR_EQ(info->box_type, "XX");
+	ASSERT_NOT_NULL(info->product_type);
+	ASSERT_STR_EQ(info->product_type, "Test_Box");
+	ASSERT_NOT_NULL(info->hw_version);
+	ASSERT_STR_EQ(info->hw_version, "HW-1.0");
+	ASSERT_EQ(info->wifi_channel, 36);
+	ASSERT_EQ(info->paired_count, 2);
+	ASSERT_STR_EQ(info->paired[0].address, "66:77:88:99:AA:BB");
+	ASSERT_STR_EQ(info->paired[0].name, "Other one");
+	ASSERT_STR_EQ(info->paired[0].type, "AndroidAuto");
+	ASSERT_STR_EQ(info->paired[1].address, "00:11:22:33:44:55");
+	ASSERT_STR_EQ(info->paired[1].name, "Phone");
+	ASSERT_STR_EQ(info->paired[1].type, "CarPlay");
+	ASSERT_NULL(info->phone_link_type);
+
+	/* A key that is missing changes nothing */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"WiFiChannel\":40}");
+	ASSERT_EQ(info->wifi_channel, 40);
+	ASSERT_NOT_NULL(info->box_type);
+	ASSERT_STR_EQ(info->box_type, "XX");
+	ASSERT_EQ(info->paired_count, 2);
+
+	/* Nor does a value of another kind, or what is not JSON at all */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"WiFiChannel\":\"44\",\"boxType\":7,\"DevList\":3}");
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"WiFiChannel\":0}");
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"WiFiChannel\":1000}");
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"boxType\":\"YY");
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "");
+	ASSERT_EQ(info->wifi_channel, 40);
+	ASSERT_NOT_NULL(info->box_type);
+	ASSERT_STR_EQ(info->box_type, "XX");
+	ASSERT_EQ(info->paired_count, 2);
+
+	/* An empty string clears */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"hwVersion\":\"\"}");
+	ASSERT_NULL(info->hw_version);
+
+	carlinkit_info_reset(ctx);
+	ASSERT_NULL(info->box_type);
+	ASSERT_NULL(info->product_type);
+	ASSERT_EQ(info->wifi_channel, 0);
+	ASSERT_EQ(info->paired_count, 0);
+	ASSERT_NULL(info->paired);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_info_paired_list(void)
+{
+	/* Ends in a zero byte after the last line, as a real one does */
+	static const char list[] = "00:11:22:33:44:55Phone\n"
+				   "short\n"
+				   "zz:11:22:33:44:55Not an address\n"
+				   "66:77:88:99:aa:bb\n"
+				   "00-11-22-33-44-55Dashes\n";
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_info *info;
+
+	TEST(info_paired_list);
+	ASSERT_NOT_NULL(ctx);
+	info = &ctx->info;
+
+	dispatch_bytes(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, list, sizeof(list));
+	ASSERT_EQ(info->paired_count, 2);
+	ASSERT_STR_EQ(info->paired[0].address, "00:11:22:33:44:55");
+	ASSERT_NOT_NULL(info->paired[0].name);
+	ASSERT_STR_EQ(info->paired[0].name, "Phone");
+	ASSERT_NULL(info->paired[0].type);
+	ASSERT_STR_EQ(info->paired[1].address, "66:77:88:99:aa:bb");
+	ASSERT_NULL(info->paired[1].name);
+
+	/*
+	 * As in the made-up recording: settings with an empty DevList do not
+	 * empty the list
+	 */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"boxType\":\"XX\",\"DevList\":[]}");
+	ASSERT_EQ(info->paired_count, 2);
+	dispatch_text(
+		ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		"{\"DevList\":[{\"name\":\"No address\"},{\"id\":\"\"}]}");
+	ASSERT_EQ(info->paired_count, 2);
+
+	/* One with phones in it takes its place */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"DevList\":[{\"id\":\"00:11:22:33:44:55\","
+		      "\"type\":\"CarPlay\"}]}");
+	ASSERT_EQ(info->paired_count, 1);
+	ASSERT_STR_EQ(info->paired[0].type, "CarPlay");
+	ASSERT_NULL(info->paired[0].name);
+
+	/* A list without a line in it is an empty list */
+	dispatch_bytes(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, "", 1);
+	ASSERT_EQ(info->paired_count, 0);
+	ASSERT_NULL(info->paired);
+
+	/* A line without an end, and a list without one */
+	dispatch_bytes(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST,
+		       "00:11:22:33:44:55Phone", 22);
+	ASSERT_EQ(info->paired_count, 1);
+	ASSERT_STR_EQ(info->paired[0].name, "Phone");
+	dispatch_bytes(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, "00:11:22:33:44:5",
+		       16);
+	ASSERT_EQ(info->paired_count, 0);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+/* More phones than are kept, in both kinds of list */
+static void test_info_paired_many(void)
+{
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	char text[4096];
+	size_t len = 0;
+	int i;
+
+	TEST(info_paired_many);
+	ASSERT_NOT_NULL(ctx);
+
+	for (i = 0; i < CARLINKIT_MAX_PAIRED + 8; i++)
+		len += (size_t)snprintf(text + len, sizeof(text) - len,
+					"00:11:22:33:44:%02XPhone %d\n", i, i);
+	dispatch_bytes(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, text, len);
+	ASSERT_EQ(ctx->info.paired_count, CARLINKIT_MAX_PAIRED);
+	ASSERT_STR_EQ(ctx->info.paired[CARLINKIT_MAX_PAIRED - 1].address,
+		      "00:11:22:33:44:1F");
+
+	len = (size_t)snprintf(text, sizeof(text), "{\"DevList\":[");
+	for (i = 0; i < CARLINKIT_MAX_PAIRED + 8; i++)
+		len += (size_t)snprintf(text + len, sizeof(text) - len,
+					"%s{\"id\":\"66:77:88:99:AA:%02X\"}",
+					i ? "," : "", i);
+	len += (size_t)snprintf(text + len, sizeof(text) - len, "]}");
+	dispatch_bytes(ctx, CARLINKIT_WIRE_BOX_SETTINGS, text, len);
+	ASSERT_EQ(ctx->info.paired_count, CARLINKIT_MAX_PAIRED);
+	ASSERT_STR_EQ(ctx->info.paired[0].address, "66:77:88:99:AA:00");
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_info_phone(void)
+{
+	static const uint32_t carplay = CARLINKIT_PHONE_WIRE_CARPLAY;
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_info *info;
+
+	TEST(info_phone);
+	ASSERT_NOT_NULL(ctx);
+	info = &ctx->info;
+
+	dispatch_text(ctx, CARLINKIT_WIRE_BT_DEVICE_NAME, "Dongle");
+	dispatch_text(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST,
+		      "00:11:22:33:44:55Phone\n");
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"boxType\":\"XX\"}");
+
+	/*
+	 * As in the made-up recording: the link type comes before the phone
+	 * is there, which does not clear it
+	 */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"MDLinkType\":\"CarPlay\",\"MDModel\":\"\","
+		      "\"btMacAddr\":\"\",\"btName\":\"\",\"cpuTemp\":69}");
+	dispatch_bytes(ctx, CARLINKIT_WIRE_PLUGGED, (const char *)&carplay,
+		       sizeof(carplay));
+	ASSERT_NOT_NULL(info->phone_link_type);
+	ASSERT_STR_EQ(info->phone_link_type, "CarPlay");
+	ASSERT_NULL(info->phone_model);
+	ASSERT_NULL(info->phone_address);
+
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"MDLinkType\":\"CarPlay\",\"MDModel\":\"Model-1\","
+		      "\"MDOSVersion\":\"1.2.3\",\"btMacAddr\":\"\","
+		      "\"btName\":\"My phone\"}");
+	ASSERT_NOT_NULL(info->phone_model);
+	ASSERT_STR_EQ(info->phone_model, "Model-1");
+	ASSERT_NOT_NULL(info->phone_os_version);
+	ASSERT_STR_EQ(info->phone_os_version, "1.2.3");
+
+	/* The phone's name is not the dongle's */
+	ASSERT_NOT_NULL(info->phone_name);
+	ASSERT_STR_EQ(info->phone_name, "My phone");
+	ASSERT_NOT_NULL(ctx->dongle_bt_name);
+	ASSERT_STR_EQ(ctx->dongle_bt_name, "Dongle");
+
+	/* When the phone leaves, only what is about it goes */
+	dispatch_bytes(ctx, CARLINKIT_WIRE_UNPLUGGED, "", 0);
+	ASSERT_NULL(info->phone_link_type);
+	ASSERT_NULL(info->phone_model);
+	ASSERT_NULL(info->phone_os_version);
+	ASSERT_NULL(info->phone_name);
+	ASSERT_EQ(info->paired_count, 1);
+	ASSERT_NOT_NULL(info->box_type);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
+static void test_info_phone_replaced(void)
+{
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_info *info;
+
+	TEST(info_phone_replaced);
+	ASSERT_NOT_NULL(ctx);
+	info = &ctx->info;
+
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"MDLinkType\":\"CarPlay\",\"MDModel\":\"Model-1\","
+		      "\"btMacAddr\":\"00:11:22:33:44:aa\"}");
+	ASSERT_NOT_NULL(info->phone_address);
+
+	/* The same address, written another way, is the same phone */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"btMacAddr\":\"00:11:22:33:44:AA\"}");
+	ASSERT_NOT_NULL(info->phone_model);
+
+	/* Another address is another phone, of which nothing else is known */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"btMacAddr\":\"66:77:88:99:AA:BB\","
+		      "\"MDOSVersion\":\"4.5\"}");
+	ASSERT_NULL(info->phone_model);
+	ASSERT_NULL(info->phone_link_type);
+	ASSERT_NOT_NULL(info->phone_address);
+	ASSERT_STR_EQ(info->phone_address, "66:77:88:99:AA:BB");
+	ASSERT_NOT_NULL(info->phone_os_version);
+	ASSERT_STR_EQ(info->phone_os_version, "4.5");
+
+	/* An empty address clears the address and says nothing more */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"btMacAddr\":\"\"}");
+	ASSERT_NULL(info->phone_address);
+	ASSERT_NOT_NULL(info->phone_os_version);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 /* --- Callback delivery tests --- */
 
 /* What the callbacks received */
@@ -1598,6 +1882,11 @@ void test_process(void)
 	test_dispatch_malformed();
 	test_dispatch_unknown_type();
 	test_dispatch_unknown_type_logged();
+	test_info_dongle();
+	test_info_paired_list();
+	test_info_paired_many();
+	test_info_phone();
+	test_info_phone_replaced();
 
 	/* Callback delivery */
 	test_callback_streams();

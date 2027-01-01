@@ -10,15 +10,18 @@
 ### Other Changes
 
 - The JSON text from the dongle is read by a reader of its own in `src/json.c`, which takes a length, needs no terminator and follows objects and arrays. It replaces `json_get_string` and `json_get_int`, which searched terminated text for a key
+- The library keeps what the dongle says about itself in its settings message (0x19): `boxType`, `productType`, `hwVersion` and `WiFiChannel`, the phones it is paired with, from that message or from the list it sends on its own (0x12), and the link type, model, system version, address and name of the phone that is connected. Each lives as long as what it describes, and a message with only some of the keys changes only those. Nothing of it is reported to the application yet
 
 ### Tests
 
 - The fake USB can let writes time out. Two tests use it: a dongle that hangs ends the connection, which can be opened again, and timeouts with a write that succeeds in between do not
 - The replay test reads a recording to its end before it compares. It stopped once it had counted the frames and events it expected, so a message near the end that told the application something more went unnoticed. Two tests with a made-up long ending hold this in place
 - The JSON tests cover nested objects, arrays and a made-up description of a dongle with two paired phones, which is also cut short at every length in a buffer without a terminator. The JSON fuzzer no longer terminates its input and visits the values in it
+- Five tests for what the dongle says about itself and its phones: keys that are missing or of another kind, both kinds of list and more phones than are kept, a phone that leaves and one that is replaced. The message fuzzer starts from a made-up settings message as well
 
 ### Documentation
 
+- `docs/protocol.md` has the layout of the list of paired phones (0x12), which kinds of values the settings message (0x19) holds, as a wired CarPlay session on hardware showed them, and what the library keeps of both
 - `docs/protocol.md` has what the dongle's own log showed: why it sends no navigation data, that it resets its USB side every 13 seconds while no host talks to it, and that it has no name for command 23. The header and the README give that period where they said "every few seconds"
 - `docs/protocol.md` lists the other settings the dongle's own application sends, and says that the tested dongle sends no navigation data
 

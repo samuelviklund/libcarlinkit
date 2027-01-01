@@ -81,6 +81,7 @@ find_package(Threads REQUIRED)
 set(CARLINKIT_SOURCES
     src/carlinkit.c
     src/hotplug.c
+    src/info.c
     src/json.c
     src/usb.c
     src/queue.c

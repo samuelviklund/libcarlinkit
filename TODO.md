@@ -127,24 +127,29 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 - [x] A JSON reader that takes a length and follows objects and arrays,
       `src/json.c`. Media information is read with it.
-- [ ] Read the settings (0x19) that the dongle sends with it, and the
+- [x] Read the settings (0x19) that the dongle sends with it, and the
       paired list (0x12), which is not JSON but an address and a name on
-      each line.
-- [ ] Keep what is read in three parts that live differently: the dongle
-      (for one USB connection), the paired phones, and the phone that is
-      connected (until it leaves, is replaced or the dongle is reset). A
-      key that is missing changes nothing; an empty `DevList` may mean an
-      empty list, to be checked on hardware. 0x02 and 0x04 still decide
-      whether a phone is there.
+      each line. The kinds of values were read from a wired CarPlay
+      session on hardware.
+- [x] Keep what is read in three parts that live differently, in
+      `src/info.c`: the dongle (for one USB connection), the paired phones,
+      and the phone that is connected (until it leaves, is replaced or the
+      dongle is reset). A key that is missing changes nothing. 0x02 and
+      0x04 still decide whether a phone is there.
+- [ ] An empty `DevList` changes nothing, since it may be a list that was
+      not filled in. See what the dongle sends when no phone is paired.
+- [ ] A phone on a cable has no address, so one that replaces another is
+      only noticed by the 0x04 in between. On wireless the address tells
+      them apart, which is not tested on hardware.
 - [ ] Report the fields that were seen on hardware to the application,
       through the callbacks and the sync queue. Look at the ABI before a
       public struct grows. The phone's `btName` must not end up in the
       dongle's `bt_name`.
 - [ ] Show the model, the hardware version and the WiFi channel in
       `carlinkit_dongle_info`.
-- [ ] Tests from the made-up recording: 0x02 must not clear a link type
-      that came before it, and a 0x19 with an empty `DevList` must not
-      empty the list that 0x12 gave.
+- [x] Tests with the messages of the made-up recording: 0x02 does not
+      clear a link type that came before it, and a 0x19 with an empty
+      `DevList` does not empty the list that 0x12 gave.
 - [ ] A phone of a kind that is not supported is reported as
       `CARLINKIT_PHONE_NONE`, which looks like a phone that left.
 

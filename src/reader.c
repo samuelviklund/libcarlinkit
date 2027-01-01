@@ -557,23 +557,6 @@ static void set_phone_connecting(struct carlinkit_ctx *ctx, bool connecting)
 }
 
 /*
- * Log how many phones the dongle is paired with: one per line, as an address
- * and a name, which are left out of the log
- */
-static void log_paired_devices(const uint8_t *payload, uint32_t len)
-{
-	uint32_t count = 0;
-	uint32_t i;
-
-	for (i = 0; i < len; i++) {
-		if (payload[i] == '\n')
-			count++;
-	}
-
-	log_debug("paired devices: %u", count);
-}
-
-/*
  * Record the phone's status and deliver its type to the application
  */
 static void set_phone(struct carlinkit_ctx *ctx, bool plugged,
@@ -784,6 +767,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 	case CARLINKIT_WIRE_UNPLUGGED:
 		log_info("phone unplugged");
 		carlinkit_media_reset(ctx);
+		carlinkit_info_phone_reset(ctx);
 		set_phone(ctx, false, CARLINKIT_PHONE_NONE);
 		break;
 
@@ -826,7 +810,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		break;
 
 	case CARLINKIT_WIRE_BOX_SETTINGS:
-		log_debug("box settings message");
+		carlinkit_info_settings(ctx, payload, len);
 		break;
 
 	case CARLINKIT_WIRE_BT_CONNECTING:
@@ -839,7 +823,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		break;
 
 	case CARLINKIT_WIRE_BT_PAIRED_LIST:
-		log_paired_devices(payload, len);
+		carlinkit_info_paired(ctx, payload, len);
 		break;
 
 	default:

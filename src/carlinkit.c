@@ -669,6 +669,7 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	free(ctx->dongle_bt_address);
 	free(ctx->dongle_bt_name);
 	free(ctx->dongle_wifi_name);
+	carlinkit_info_reset(ctx);
 	carlinkit_media_reset(ctx);
 	free((void *)ctx->config.oem_icon.data);
 	free((void *)ctx->config.oem_icon.label);
@@ -830,6 +831,7 @@ static void close_connection(struct carlinkit_ctx *ctx)
 
 	stop_threads(ctx);
 	carlinkit_usb_close(&ctx->usb);
+	carlinkit_info_reset(ctx);
 
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
@@ -986,6 +988,7 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 	/* Reset statistics and what the last session left behind */
 	carlinkit_stats_reset(&ctx->stats);
 	carlinkit_media_reset(ctx);
+	carlinkit_info_reset(ctx);
 
 	/* Start heartbeat thread FIRST (like reference code) */
 	if (ctx->config.timeouts.heartbeat_ms > 0) {

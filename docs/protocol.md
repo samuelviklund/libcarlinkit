@@ -203,15 +203,15 @@ not been tried.
 | 0x01 | the dongle's Open: the seven u32 the library sent, back unchanged | logs it | hw |
 | 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as a phone of no supported kind, and ends the wait for a phone all the same. What follows the u32 is ignored: node-CarPlay reads a second u32 it calls `wifi` | hw for 3 |
 | 0x03 | phase, a u32: 8 arrived once CarPlay was up | logs it | hw |
-| 0x04 | the phone is gone | `on_phone` with none | hw |
+| 0x04 | the phone is gone | `on_phone` with none; forgets what 0x19 said about the phone | hw |
 | 0x06 | video | `on_video`, see below | hw |
 | 0x07 | audio | `on_audio`, `on_audio_command`, `on_audio_volume`, see below | hw |
 | 0x08 | command | `on_command`, or `on_request_host_ui` for 3 | hw |
 | 0x0A | the dongle's Bluetooth address, text | `on_dongle_info` | host |
 | 0x0D | the dongle's Bluetooth name, text | `on_dongle_info` | hw |
 | 0x0E | the dongle's WiFi name, text | `on_dongle_info` | hw |
-| 0x12 | the phones the dongle is paired with | logs how many | hw |
-| 0x19 | JSON from the dongle, see below | logs that it came | hw |
+| 0x12 | the phones the dongle is paired with, see below | keeps the list, logs how many | hw |
+| 0x19 | JSON from the dongle, see below | keeps some of it, see below | hw |
 | 0x23 | a wireless attempt begins; the phone's address | keeps waiting for the phone | hw |
 | 0x24 | Bluetooth is up; the phone's address | keeps waiting for the phone | hw |
 | 0x25 | the wireless attempt ended, no payload | stops the longer wait | hw |
@@ -227,7 +227,26 @@ it describes itself: `uuid`, `MFD`, `boxType`, `OemName`, `productType`,
 the phones it is paired with, each with `id` (its Bluetooth address), `type`,
 `name` and `index`. With a phone it sends `MDLinkType`, `MDModel`,
 `MDOSVersion`, `MDLinkVersion`, `btMacAddr`, `btName` and `cpuTemp`, first
-with only the link type filled in and again when the phone is known.
+with only the link type filled in and again when the phone is known. The
+first of the two comes right before 0x02.
+
+`WiFiChannel`, `HiCar` and `cpuTemp` are numbers and the rest are strings,
+`index` too, which holds a digit. `DevList` is laid out over several lines
+with tabs. A phone on a cable has an empty `btMacAddr` and an empty `btName`,
+and in the first message about it `MDModel`, `MDOSVersion` and
+`MDLinkVersion` are empty as well.
+
+0x12 is text: a line for each phone, its address of 17 characters with its
+name right after it, and a zero byte after the last line. It held the same
+phones as `DevList`, in the opposite order.
+
+The library keeps `boxType`, `productType`, `hwVersion` and `WiFiChannel`
+until the connection to the dongle ends, and with them the list of phones,
+which a 0x12 or a `DevList` with phones in it replaces. An empty `DevList`
+changes nothing. Of the phone that is connected it keeps `MDLinkType`,
+`MDModel`, `MDOSVersion`, `btMacAddr` and `btName`, until 0x04 or until a
+0x19 names another address. A key that is missing leaves what was known, and
+an empty string clears it. None of this reaches the application yet.
 
 After a name was set with 0x0D or 0x0E, the dongle sends the same type back
 with the new name.
@@ -378,6 +397,8 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   `Bluetooth_Listen`: the dongle is waiting for a phone on Bluetooth. That
   fits, but nothing ties it to that on the tested dongle.
 - How the dongle chooses between two paired phones in range.
+- Whether a `DevList` that is empty means that no phone is paired. The tested
+  dongle had two and listed both.
 - Whether the phone shows the icon that is sent, or only the label, see
   [Files](#files-0x99).
 - Whether a host that connects and does not start within 10 s loses the

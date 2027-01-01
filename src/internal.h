@@ -184,6 +184,41 @@ void carlinkit_stats_usb_write_error(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_protocol_error(struct carlinkit_stats_internal *stats);
 
 /*
+ * A phone the dongle is paired with
+ */
+struct carlinkit_paired_phone {
+	char *address;
+	char *name; /* NULL if it has none */
+	char *type; /* NULL if the list came without it (0x12) */
+};
+
+/* Phones kept of a list; what a dongle lists beyond them is left out */
+#define CARLINKIT_MAX_PAIRED 32
+
+/*
+ * What the dongle says about itself and its phones, see info.c.  A string
+ * is NULL until the dongle has sent it.  Protected by state_lock.
+ */
+struct carlinkit_info {
+	/* The dongle, until the connection to it ends */
+	char *box_type;
+	char *product_type;
+	char *hw_version;
+	uint8_t wifi_channel; /* 0 if not known */
+
+	/* The phones it is paired with, for as long */
+	struct carlinkit_paired_phone *paired;
+	size_t paired_count;
+
+	/* The phone that is connected, until it leaves or is replaced */
+	char *phone_link_type;
+	char *phone_model;
+	char *phone_os_version;
+	char *phone_address; /* NULL on a cable */
+	char *phone_name;    /* NULL on a cable */
+};
+
+/*
  * Main context structure
  */
 struct carlinkit_ctx {
@@ -243,6 +278,7 @@ struct carlinkit_ctx {
 	char *dongle_bt_address;
 	char *dongle_bt_name;
 	char *dongle_wifi_name;
+	struct carlinkit_info info;
 
 	/*
 	 * Media info, merged from the dongle's updates.  Owns its strings.
@@ -282,6 +318,12 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 			    size_t len);
 void carlinkit_media_reset(struct carlinkit_ctx *ctx);
+void carlinkit_info_settings(struct carlinkit_ctx *ctx, const uint8_t *data,
+			     size_t len);
+void carlinkit_info_paired(struct carlinkit_ctx *ctx, const uint8_t *data,
+			   size_t len);
+void carlinkit_info_phone_reset(struct carlinkit_ctx *ctx);
+void carlinkit_info_reset(struct carlinkit_ctx *ctx);
 
 /*
  * Internal helpers (non-static for testability)
