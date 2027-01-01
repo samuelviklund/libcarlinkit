@@ -21,6 +21,7 @@ static struct carlinkit_ctx *make_test_ctx(void)
 	if (!ctx)
 		return NULL;
 	pthread_mutex_init(&ctx->state_lock, NULL);
+	pthread_mutex_init(&ctx->notify_lock, NULL);
 	carlinkit_queue_init(&ctx->msg_queue);
 	carlinkit_stats_init(&ctx->stats);
 	ctx->config.display.width = 800;
@@ -38,6 +39,7 @@ static void free_test_ctx(struct carlinkit_ctx *ctx)
 	carlinkit_media_reset(ctx);
 	carlinkit_info_reset(ctx);
 	pthread_mutex_destroy(&ctx->stats.fps_lock);
+	pthread_mutex_destroy(&ctx->notify_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->dongle_firmware_version);
 	free(ctx->dongle_bt_address);

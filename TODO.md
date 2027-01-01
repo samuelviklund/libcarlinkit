@@ -122,6 +122,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       paired phones in range first, to see how the dongle chooses.
 - [x] Navigation data (turn-by-turn) from the dongle: looked into, and the
       tested dongle does not send it. See `docs/protocol.md`.
+- [x] Changes of state are told in the order they happened (0.18.2). The
+      order in the sync queue rests on the same lock and has no test of
+      its own: a test cannot hold a push to the queue.
 
 ### What the dongle says about itself and its phones
 

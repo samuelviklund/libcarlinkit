@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.18.2
+
+### Bug Fixes
+
+- Changes of state reach the application in the order they happened. Each was told after the lock on the state was released, so when the connection was lost just as `carlinkit_start()` finished, the thread that noticed could tell `DISCONNECTED` and the reason first and the starting thread `STREAMING` after it, which left an application showing a session that was gone. A change and its telling are now one step, in both APIs, and `on_disconnect` follows its `DISCONNECTED` with nothing in between
+
+### Documentation
+
+- The header says that a callback must return without waiting for the thread it asked to stop or disconnect, and that `on_state` must not wait for data from the dongle
+
+### Tests
+
+- A test holds `on_state(STREAMING)`, unplugs the dongle and checks that nothing is told until the callback returns, and then `DISCONNECTED` and the reason in that order
+
 ## 0.18.1
 
 ### Bug Fixes

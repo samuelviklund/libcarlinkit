@@ -505,6 +505,83 @@ static void test_state_callbacks(void)
 	PASS();
 }
 
+static atomic_bool hold_streaming;
+static atomic_bool in_streaming;
+static atomic_int state_in_callback;
+
+/* As on_state, but STREAMING does not return until it is let go */
+static void on_state_held(struct carlinkit_ctx *ctx, enum carlinkit_state state,
+			  void *user)
+{
+	on_state(ctx, state, user);
+	if (state != CARLINKIT_STATE_STREAMING)
+		return;
+
+	atomic_store(&in_streaming, true);
+	while (atomic_load(&hold_streaming))
+		usleep(1000);
+	atomic_store(&state_in_callback, (int)carlinkit_get_state(ctx));
+}
+
+static void *start_held_thread(void *arg)
+{
+	static const struct carlinkit_callbacks held = {
+		.on_state = on_state_held,
+		.on_disconnect = on_disconnect,
+	};
+
+	start_result = carlinkit_start(arg, &held);
+	return NULL;
+}
+
+/*
+ * A connection lost while the application is being told of STREAMING is
+ * told after that, and not in between by the thread that noticed
+ */
+static void test_state_order(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int states_early;
+	int reason_early;
+	int waited_ms;
+
+	TEST(state_changes_told_in_order);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	atomic_store(&hold_streaming, true);
+	atomic_store(&in_streaming, false);
+	atomic_store(&state_in_callback, -1);
+
+	pthread_create(&thread, NULL, start_held_thread, ctx);
+	for (waited_ms = 0; waited_ms < WAIT_MS; waited_ms += 10) {
+		if (atomic_load(&in_streaming))
+			break;
+		usleep(10000);
+	}
+	fake_usb_unplug();
+	usleep(300000);
+	states_early = atomic_load(&state_count);
+	reason_early = atomic_load(&disconnect_reason);
+
+	/* Let go before anything is checked, so the thread always ends */
+	atomic_store(&hold_streaming, false);
+	pthread_join(thread, NULL);
+	ASSERT_TRUE(atomic_load(&in_streaming));
+	ASSERT_EQ(states_early, 1);
+	ASSERT_EQ(reason_early, -1);
+	ASSERT_EQ(atomic_load(&state_in_callback), CARLINKIT_STATE_STREAMING);
+
+	ASSERT_TRUE(wait_until(&disconnect_reason, -1));
+	ASSERT_EQ(atomic_load(&state_count), 2);
+	ASSERT_EQ(states[0], CARLINKIT_STATE_STREAMING);
+	ASSERT_EQ(states[1], CARLINKIT_STATE_DISCONNECTED);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_DISCONNECTED);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 static void test_sync_session(void)
 {
 	struct carlinkit_msg msg;
@@ -1191,6 +1268,7 @@ void test_session(void)
 	test_free_during_start();
 	test_concurrent_stop();
 	test_state_callbacks();
+	test_state_order();
 	test_sync_session();
 	test_stop_wakes_receiver();
 	test_stop_in_callback();

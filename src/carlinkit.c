@@ -401,7 +401,7 @@ void carlinkit_exit(void)
 
 /*
  * Set state and notify the application if it changed during a session
- * (caller must hold state_lock, which is released)
+ * (caller must hold notify_lock and state_lock; state_lock is released)
  */
 static void set_state_unlock(struct carlinkit_ctx *ctx,
 			     enum carlinkit_state state)
@@ -432,8 +432,10 @@ static void set_state_unlock(struct carlinkit_ctx *ctx,
  */
 void carlinkit_set_state(struct carlinkit_ctx *ctx, enum carlinkit_state state)
 {
+	pthread_mutex_lock(&ctx->notify_lock);
 	pthread_mutex_lock(&ctx->state_lock);
 	set_state_unlock(ctx, state);
+	pthread_mutex_unlock(&ctx->notify_lock);
 }
 
 /*
@@ -576,11 +578,17 @@ struct carlinkit_ctx *carlinkit_ctx_new(const struct carlinkit_config *config)
 		goto err_free_oem_icon;
 	}
 
+	ret = pthread_mutex_init(&ctx->notify_lock, NULL);
+	if (ret != 0) {
+		log_error("failed to init notify_lock");
+		goto err_destroy_state_lock;
+	}
+
 	/* Initialize USB */
 	ret = pthread_mutex_init(&ctx->usb.write_lock, NULL);
 	if (ret != 0) {
 		log_error("failed to init write_lock");
-		goto err_destroy_state_lock;
+		goto err_destroy_notify_lock;
 	}
 
 	ret = pthread_mutex_init(&ctx->lifecycle_lock, NULL);
@@ -628,6 +636,8 @@ err_destroy_lifecycle_lock:
 	pthread_mutex_destroy(&ctx->lifecycle_lock);
 err_destroy_write_lock:
 	pthread_mutex_destroy(&ctx->usb.write_lock);
+err_destroy_notify_lock:
+	pthread_mutex_destroy(&ctx->notify_lock);
 err_destroy_state_lock:
 	pthread_mutex_destroy(&ctx->state_lock);
 err_free_oem_icon:
@@ -673,6 +683,7 @@ void carlinkit_ctx_free(struct carlinkit_ctx *ctx)
 	pthread_mutex_destroy(&ctx->stats.fps_lock);
 	pthread_mutex_destroy(&ctx->lifecycle_lock);
 	pthread_mutex_destroy(&ctx->usb.write_lock);
+	pthread_mutex_destroy(&ctx->notify_lock);
 	pthread_mutex_destroy(&ctx->state_lock);
 	free(ctx->box_name);
 
@@ -814,11 +825,13 @@ static void close_connection(struct carlinkit_ctx *ctx)
 	carlinkit_usb_close(&ctx->usb);
 	carlinkit_info_connection_reset(ctx);
 
+	pthread_mutex_lock(&ctx->notify_lock);
 	pthread_mutex_lock(&ctx->state_lock);
 	ctx->phone_type = CARLINKIT_PHONE_NONE;
 	ctx->phone_plugged = false;
 	ctx->phone_connecting = false;
 	set_state_unlock(ctx, CARLINKIT_STATE_DISCONNECTED);
+	pthread_mutex_unlock(&ctx->notify_lock);
 }
 
 /*
@@ -936,6 +949,8 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 
 	log_warn("disconnect: reason=%d", reason);
 
+	/* The reason follows the state it belongs to, with nothing between */
+	pthread_mutex_lock(&ctx->notify_lock);
 	pthread_mutex_lock(&ctx->state_lock);
 	async = ctx->async_mode;
 	cb = async ? ctx->callbacks.on_disconnect : NULL;
@@ -953,6 +968,7 @@ void carlinkit_handle_disconnect(struct carlinkit_ctx *ctx,
 		msg.disconnect = reason;
 		carlinkit_queue_push(&ctx->msg_queue, &msg);
 	}
+	pthread_mutex_unlock(&ctx->notify_lock);
 }
 
 /*
@@ -1022,13 +1038,16 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 	}
 
 	/* The reader may have lost the connection already */
+	pthread_mutex_lock(&ctx->notify_lock);
 	pthread_mutex_lock(&ctx->state_lock);
 	if (!atomic_load(&ctx->reader_running)) {
 		pthread_mutex_unlock(&ctx->state_lock);
+		pthread_mutex_unlock(&ctx->notify_lock);
 		log_error("connection lost during initialization");
 		return CARLINKIT_ERR_USB_DISCONNECTED;
 	}
 	set_state_unlock(ctx, CARLINKIT_STATE_STREAMING);
+	pthread_mutex_unlock(&ctx->notify_lock);
 	log_info("streaming started");
 
 	return CARLINKIT_OK;

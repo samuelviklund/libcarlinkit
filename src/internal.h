@@ -227,6 +227,13 @@ struct carlinkit_ctx {
 	bool phone_plugged;    /* also set for unsupported phone types */
 	bool phone_connecting; /* a wireless connection attempt is open */
 	pthread_mutex_t state_lock;
+	/*
+	 * Held from before a change of state until the application has been
+	 * told of it, so that two threads cannot tell their changes in the
+	 * wrong order.  Taken before state_lock, which is released for the
+	 * callback while this one is not.
+	 */
+	pthread_mutex_t notify_lock;
 
 	/* USB */
 	struct carlinkit_usb usb;

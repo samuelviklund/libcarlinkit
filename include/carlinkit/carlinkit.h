@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 18
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_PATCH 2
 
 /*
  * Error codes
@@ -578,7 +578,15 @@ CARLINKIT_API void carlinkit_ctx_free(struct carlinkit_ctx *ctx);
  *
  * None of the connect, disconnect, start and stop functions can be called from
  * a callback of the same context: they return CARLINKIT_ERR_BUSY.  Likewise,
- * carlinkit_ctx_free() does nothing there.  Signal another thread instead.
+ * carlinkit_ctx_free() does nothing there.  Signal another thread instead,
+ * and return from the callback without waiting for that thread: it cannot
+ * finish before the callback has returned.
+ *
+ * Changes of state are reported one at a time and in the order they happened,
+ * through on_state or as CARLINKIT_MSG_STATE.  While on_state runs the state
+ * is the one it was called with: a connection lost meanwhile is reported
+ * after it returns.  So on_state must not wait for data from the dongle
+ * either.
  *
  * When the connection is lost the state becomes CARLINKIT_STATE_DISCONNECTED
  * before on_disconnect is called.  Call carlinkit_connect() to reconnect,
