@@ -3,7 +3,6 @@
  * libcarlinkit - Reader thread, heartbeat, and message processing
  */
 
-#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +11,7 @@
 #include <endian.h>
 
 #include "internal.h"
+#include "json.h"
 
 /*
  * Snapshot the callbacks.  Returns true in async mode.  In sync mode all
@@ -338,193 +338,6 @@ int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 /* MediaPlayStatus; 2 is paused */
 #define MEDIA_STATUS_PLAYING 1
 
-/*
- * Parse four hex digits of an escaped character.  Returns -1 if invalid.
- */
-static long json_hex4(const char *s)
-{
-	char digits[5] = { 0 };
-	int i;
-
-	for (i = 0; i < 4; i++) {
-		if (!isxdigit((unsigned char)s[i]))
-			return -1;
-		digits[i] = s[i];
-	}
-
-	return strtol(digits, NULL, 16);
-}
-
-static char *put_utf8(char *out, uint32_t c)
-{
-	if (c < 0x80) {
-		*out++ = (char)c;
-	} else if (c < 0x800) {
-		*out++ = (char)(0xC0 | c >> 6);
-		*out++ = (char)(0x80 | (c & 0x3F));
-	} else if (c < 0x10000) {
-		*out++ = (char)(0xE0 | c >> 12);
-		*out++ = (char)(0x80 | (c >> 6 & 0x3F));
-		*out++ = (char)(0x80 | (c & 0x3F));
-	} else {
-		*out++ = (char)(0xF0 | c >> 18);
-		*out++ = (char)(0x80 | (c >> 12 & 0x3F));
-		*out++ = (char)(0x80 | (c >> 6 & 0x3F));
-		*out++ = (char)(0x80 | (c & 0x3F));
-	}
-
-	return out;
-}
-
-/*
- * Decode the escapes of a JSON string in place, which never makes it longer.
- * Invalid escapes are left as they are.
- */
-static void json_unescape(char *str)
-{
-	static const char from[] = "\"\\/bfnrt";
-	static const char to[] = "\"\\/\b\f\n\r\t";
-	const char *in = str;
-	char *out = str;
-	const char *esc;
-	long c, low;
-
-	while (*in) {
-		if (in[0] != '\\' || !in[1]) {
-			*out++ = *in++;
-			continue;
-		}
-
-		esc = strchr(from, in[1]);
-		if (esc) {
-			*out++ = to[esc - from];
-			in += 2;
-			continue;
-		}
-
-		c = in[1] == 'u' ? json_hex4(in + 2) : -1;
-		if (c < 0) {
-			*out++ = *in++;
-			continue;
-		}
-		in += 6;
-
-		/* Characters above U+FFFF are sent as two surrogates */
-		if (c >= 0xD800 && c < 0xDC00 && in[0] == '\\' &&
-		    in[1] == 'u') {
-			low = json_hex4(in + 2);
-			if (low >= 0xDC00 && low < 0xE000) {
-				c = 0x10000 + ((c - 0xD800) << 10) +
-				    (low - 0xDC00);
-				in += 6;
-			}
-		}
-
-		/* NUL would end the string; lone surrogates are not valid */
-		if (c == 0 || (c >= 0xD800 && c < 0xE000))
-			c = 0xFFFD;
-		out = put_utf8(out, (uint32_t)c);
-	}
-
-	*out = '\0';
-}
-
-/*
- * Extract a JSON string value for the given key.
- * Returns an allocated string with escapes decoded, which may be empty, or
- * NULL if not found.  Handles optional whitespace after colon.
- */
-char *json_get_string(const char *json, const char *key)
-{
-	char pattern[128];
-	const char *start, *end;
-	char *value;
-	int len;
-
-	len = snprintf(pattern, sizeof(pattern), "\"%s\":", key);
-	if (len < 0 || (size_t)len >= sizeof(pattern))
-		return NULL;
-
-	start = strstr(json, pattern);
-	if (!start)
-		return NULL;
-
-	start += len;
-
-	/* Skip optional whitespace between colon and opening quote */
-	while (*start == ' ')
-		start++;
-
-	if (*start != '"')
-		return NULL;
-	start++; /* skip opening quote */
-
-	/* Find closing quote, handling escaped characters correctly.
-	 * A quote is escaped if preceded by an odd number of backslashes. */
-	end = start;
-	while (*end) {
-		if (*end == '"') {
-			int bs = 0;
-			const char *p = end - 1;
-
-			while (p >= start && *p == '\\') {
-				bs++;
-				p--;
-			}
-			if (bs % 2 == 0)
-				break; /* unescaped quote */
-		}
-		end++;
-	}
-
-	if (*end != '"')
-		return NULL;
-
-	value = strndup(start, (size_t)(end - start));
-	if (value)
-		json_unescape(value);
-
-	return value;
-}
-
-/*
- * Extract a JSON integer value for the given key.
- * Returns the value, or fallback if not found.
- * Expects format: "key":123
- */
-long json_get_int(const char *json, const char *key, long fallback)
-{
-	char pattern[128];
-	const char *start;
-	char *endptr;
-	long value;
-	int len;
-
-	len = snprintf(pattern, sizeof(pattern), "\"%s\":", key);
-	if (len < 0 || (size_t)len >= sizeof(pattern))
-		return fallback;
-
-	start = strstr(json, pattern);
-	if (!start)
-		return fallback;
-
-	start += len;
-
-	/* Skip whitespace */
-	while (*start == ' ')
-		start++;
-
-	/* Must be a digit or minus */
-	if (*start != '-' && (*start < '0' || *start > '9'))
-		return fallback;
-
-	value = strtol(start, &endptr, 10);
-	if (endptr == start)
-		return fallback;
-
-	return value;
-}
-
 static void set_media_string(const char **field, char *value)
 {
 	free((void *)*field);
@@ -547,11 +360,16 @@ void carlinkit_media_reset(struct carlinkit_ctx *ctx)
  * Take a string from an update.  A key that is absent leaves the field as it
  * is, and an empty value clears it.  Returns true if the key is present.
  */
-static bool merge_media_string(const char **field, const char *json,
-			       const char *key)
+static bool merge_media_string(const char **field,
+			       const struct json_value *json, const char *key)
 {
-	char *value = json_get_string(json, key);
+	struct json_value member;
+	char *value;
 
+	if (!json_member(json, key, &member))
+		return false;
+
+	value = json_string(&member);
 	if (!value)
 		return false;
 
@@ -570,9 +388,13 @@ static bool merge_media_string(const char **field, const char *json,
  * track.
  */
 static void merge_media_lyrics(struct carlinkit_media_info *info,
-			       const char *json, bool has_album)
+			       const struct json_value *json, bool has_album)
 {
-	char *lyrics = json_get_string(json, "MediaLyrics");
+	struct json_value member;
+	char *lyrics = NULL;
+
+	if (json_member(json, "MediaLyrics", &member))
+		lyrics = json_string(&member);
 
 	if (!lyrics || !*lyrics ||
 	    (info->title && strcmp(info->title, lyrics) == 0)) {
@@ -583,6 +405,21 @@ static void merge_media_lyrics(struct carlinkit_media_info *info,
 	set_media_string(&info->title, lyrics);
 	if (!has_album)
 		set_media_string(&info->album, NULL);
+}
+
+/*
+ * A number from an update, or -1 if the key is absent or holds another kind
+ * of value
+ */
+static long media_int(const struct json_value *json, const char *key)
+{
+	struct json_value member;
+	long value;
+
+	if (!json_member(json, key, &member) || !json_int(&member, &value))
+		return -1;
+
+	return value;
 }
 
 static char *dup_media_string(const char *str)
@@ -600,7 +437,7 @@ static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
 	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
 	struct carlinkit_media_info *info = &ctx->media;
-	const char *json;
+	struct json_value json = { 0 };
 	bool has_title, has_artist, has_album;
 	long value;
 
@@ -609,23 +446,24 @@ static int process_media_json(struct carlinkit_ctx *ctx, const uint8_t *data,
 		log_warn("media JSON not null-terminated");
 		return CARLINKIT_OK;
 	}
-	json = (const char *)(data + 4);
-	log_debug("media JSON: %s", json);
+	log_debug("media JSON: %s", (const char *)(data + 4));
+	json_root((const char *)(data + 4), len - 5, &json);
 
-	has_title = merge_media_string(&info->title, json, "MediaSongName");
-	has_artist = merge_media_string(&info->artist, json, "MediaArtistName");
-	has_album = merge_media_string(&info->album, json, "MediaAlbumName");
-	merge_media_string(&info->app_name, json, "MediaAPPName");
+	has_title = merge_media_string(&info->title, &json, "MediaSongName");
+	has_artist =
+		merge_media_string(&info->artist, &json, "MediaArtistName");
+	has_album = merge_media_string(&info->album, &json, "MediaAlbumName");
+	merge_media_string(&info->app_name, &json, "MediaAPPName");
 	if (has_artist && !has_title)
-		merge_media_lyrics(info, json, has_album);
+		merge_media_lyrics(info, &json, has_album);
 
-	value = json_get_int(json, "MediaSongDuration", -1);
+	value = media_int(&json, "MediaSongDuration");
 	if (value >= 0)
 		info->duration_ms = (uint32_t)value;
-	value = json_get_int(json, "MediaSongPlayTime", -1);
+	value = media_int(&json, "MediaSongPlayTime");
 	if (value >= 0)
 		info->position_ms = (uint32_t)value;
-	value = json_get_int(json, "MediaPlayStatus", -1);
+	value = media_int(&json, "MediaPlayStatus");
 	if (value >= 0)
 		info->is_playing = value == MEDIA_STATUS_PLAYING;
 

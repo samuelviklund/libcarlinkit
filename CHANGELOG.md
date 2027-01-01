@@ -5,11 +5,17 @@
 ### Bug Fixes
 
 - A dongle that hangs but stays on USB is noticed. After three writes in a row that time out the connection ends, and `on_disconnect` gets `CARLINKIT_DISCONNECT_TIMEOUT`. Before, reads from such a dongle looked like those from one with nothing to send, and the state stayed at streaming for good. With the defaults the heartbeat finds it in about 9 seconds; without a heartbeat only what the application sends does
+- Media information is read from the object the phone's data is in, and no longer from an object inside it that has a key of the same name. A duration, position or play status that is not a whole number, or does not fit a `long`, is left as it was; before, `1.5` was read as 1
+
+### Other Changes
+
+- The JSON text from the dongle is read by a reader of its own in `src/json.c`, which takes a length, needs no terminator and follows objects and arrays. It replaces `json_get_string` and `json_get_int`, which searched terminated text for a key
 
 ### Tests
 
 - The fake USB can let writes time out. Two tests use it: a dongle that hangs ends the connection, which can be opened again, and timeouts with a write that succeeds in between do not
 - The replay test reads a recording to its end before it compares. It stopped once it had counted the frames and events it expected, so a message near the end that told the application something more went unnoticed. Two tests with a made-up long ending hold this in place
+- The JSON tests cover nested objects, arrays and a made-up description of a dongle with two paired phones, which is also cut short at every length in a buffer without a terminator. The JSON fuzzer no longer terminates its input and visits the values in it
 
 ### Documentation
 

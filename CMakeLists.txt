@@ -81,6 +81,7 @@ find_package(Threads REQUIRED)
 set(CARLINKIT_SOURCES
     src/carlinkit.c
     src/hotplug.c
+    src/json.c
     src/usb.c
     src/queue.c
     src/protocol.c
@@ -188,7 +189,7 @@ install(FILES
 option(BUILD_TESTS "Build unit tests" ON)
 if(BUILD_TESTS OR CARLINKIT_FUZZ)
     # Non-installed static twin built with default visibility so the tests
-    # can call internal helpers (json_get_string, carlinkit_process_*, ...)
+    # can call internal helpers (json_member, carlinkit_process_*, ...)
     # that the shared library now hides. Compiles the sources a second time.
     add_library(carlinkit_testlib STATIC EXCLUDE_FROM_ALL ${CARLINKIT_SOURCES})
     set_target_properties(carlinkit_testlib PROPERTIES

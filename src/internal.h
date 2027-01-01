@@ -286,8 +286,6 @@ void carlinkit_media_reset(struct carlinkit_ctx *ctx);
 /*
  * Internal helpers (non-static for testability)
  */
-char *json_get_string(const char *json, const char *key);
-long json_get_int(const char *json, const char *key, long fallback);
 enum carlinkit_audio_channel map_audio_channel(uint32_t wire_type);
 int map_audio_command(uint8_t wire_cmd);
 uint32_t normalize_coord(uint32_t coord, uint32_t display_dim);

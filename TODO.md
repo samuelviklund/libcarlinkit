@@ -125,10 +125,11 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 
 ### What the dongle says about itself and its phones
 
-- [ ] Read the settings (0x19) and the paired list (0x12) that the dongle
-      sends, with a JSON parser that takes a length and follows objects and
-      arrays. `json_get_string` and `json_get_int` find one key in
-      terminated text and cannot tell the entries of `DevList` apart.
+- [x] A JSON reader that takes a length and follows objects and arrays,
+      `src/json.c`. Media information is read with it.
+- [ ] Read the settings (0x19) that the dongle sends with it, and the
+      paired list (0x12), which is not JSON but an address and a name on
+      each line.
 - [ ] Keep what is read in three parts that live differently: the dongle
       (for one USB connection), the paired phones, and the phone that is
       connected (until it leaves, is replaced or the dongle is reset). A
@@ -162,9 +163,8 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       macros (`-Wgnu-zero-variadic-macro-arguments`).
 - [~] `carlinkit_strerror` no longer assumes the GNU `strerror_r`: it takes
       whichever kind the C library declares. Not built against musl yet.
-- [ ] `json_get_string` and `json_get_int`: no internal length bound, so
-      they are safe only because callers null-terminate, and a key is also
-      found in an object inside the one that is asked about. Text inside a
-      string value is not taken for a key, which is tested.
+- [x] `json_get_string` and `json_get_int` had no length bound and found a
+      key in an object inside the one that was asked about. The reader in
+      `src/json.c` replaces them.
 - [x] CHANGELOG says "20 tests" where 19 are listed; stale "0.4.0" comment
       in `test_errors.c`.
