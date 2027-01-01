@@ -1294,6 +1294,11 @@ static const char info_description[] =
 	"\t\t\"type\":\t\"CarPlay\",\n\t\t\"name\":\t\"Phone\",\n"
 	"\t\t\"index\":\t\"1\"\n\t}],\"ChannelList\":\"1,6,11,36\"}";
 
+static const char info_phone[] =
+	"{\"MDLinkType\":\"CarPlay\",\"MDModel\":\"Model-1\","
+	"\"MDOSVersion\":\"1.2.3\",\"btMacAddr\":\"\",\"btName\":\"\","
+	"\"cpuTemp\":50}";
+
 static void test_info_dongle(void)
 {
 	struct carlinkit_ctx *ctx = make_test_ctx();
@@ -1312,10 +1317,10 @@ static void test_info_dongle(void)
 	ASSERT_STR_EQ(info->hw_version, "HW-1.0");
 	ASSERT_EQ(info->wifi_channel, 36);
 	ASSERT_EQ(info->paired_count, 2);
-	ASSERT_STR_EQ(info->paired[0].address, "66:77:88:99:AA:BB");
+	ASSERT_STR_EQ(info->paired[0].bt_address, "66:77:88:99:AA:BB");
 	ASSERT_STR_EQ(info->paired[0].name, "Other one");
 	ASSERT_STR_EQ(info->paired[0].type, "AndroidAuto");
-	ASSERT_STR_EQ(info->paired[1].address, "00:11:22:33:44:55");
+	ASSERT_STR_EQ(info->paired[1].bt_address, "00:11:22:33:44:55");
 	ASSERT_STR_EQ(info->paired[1].name, "Phone");
 	ASSERT_STR_EQ(info->paired[1].type, "CarPlay");
 	ASSERT_NULL(info->phone_link_type);
@@ -1372,11 +1377,11 @@ static void test_info_paired_list(void)
 
 	dispatch_bytes(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, list, sizeof(list));
 	ASSERT_EQ(info->paired_count, 2);
-	ASSERT_STR_EQ(info->paired[0].address, "00:11:22:33:44:55");
+	ASSERT_STR_EQ(info->paired[0].bt_address, "00:11:22:33:44:55");
 	ASSERT_NOT_NULL(info->paired[0].name);
 	ASSERT_STR_EQ(info->paired[0].name, "Phone");
 	ASSERT_NULL(info->paired[0].type);
-	ASSERT_STR_EQ(info->paired[1].address, "66:77:88:99:aa:bb");
+	ASSERT_STR_EQ(info->paired[1].bt_address, "66:77:88:99:aa:bb");
 	ASSERT_NULL(info->paired[1].name);
 
 	/*
@@ -1433,7 +1438,7 @@ static void test_info_paired_many(void)
 					"00:11:22:33:44:%02XPhone %d\n", i, i);
 	dispatch_bytes(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, text, len);
 	ASSERT_EQ(ctx->info.paired_count, CARLINKIT_MAX_PAIRED);
-	ASSERT_STR_EQ(ctx->info.paired[CARLINKIT_MAX_PAIRED - 1].address,
+	ASSERT_STR_EQ(ctx->info.paired[CARLINKIT_MAX_PAIRED - 1].bt_address,
 		      "00:11:22:33:44:1F");
 
 	len = (size_t)snprintf(text, sizeof(text), "{\"DevList\":[");
@@ -1444,7 +1449,7 @@ static void test_info_paired_many(void)
 	len += (size_t)snprintf(text + len, sizeof(text) - len, "]}");
 	dispatch_bytes(ctx, CARLINKIT_WIRE_BOX_SETTINGS, text, len);
 	ASSERT_EQ(ctx->info.paired_count, CARLINKIT_MAX_PAIRED);
-	ASSERT_STR_EQ(ctx->info.paired[0].address, "66:77:88:99:AA:00");
+	ASSERT_STR_EQ(ctx->info.paired[0].bt_address, "66:77:88:99:AA:00");
 
 	free_test_ctx(ctx);
 	PASS();
@@ -1546,6 +1551,87 @@ static void test_info_phone_replaced(void)
 	PASS();
 }
 
+/* What is kept reaches the queue, and the dongle's part the getter */
+static void test_info_queue(void)
+{
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_dongle_info info;
+	struct carlinkit_msg msg;
+
+	TEST(info_queue);
+	ASSERT_NOT_NULL(ctx);
+
+	dispatch_text(ctx, CARLINKIT_WIRE_SOFTWARE_VERSION, "2.0.1");
+	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
+	carlinkit_msg_free(&msg);
+
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, info_description);
+	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_DONGLE_INFO);
+	ASSERT_NOT_NULL(msg.dongle_info.firmware_version);
+	ASSERT_STR_EQ(msg.dongle_info.firmware_version, "2.0.1");
+	ASSERT_NOT_NULL(msg.dongle_info.box_type);
+	ASSERT_STR_EQ(msg.dongle_info.box_type, "XX");
+	ASSERT_NOT_NULL(msg.dongle_info.product_type);
+	ASSERT_STR_EQ(msg.dongle_info.product_type, "Test_Box");
+	ASSERT_NOT_NULL(msg.dongle_info.hw_version);
+	ASSERT_STR_EQ(msg.dongle_info.hw_version, "HW-1.0");
+	ASSERT_EQ(msg.dongle_info.wifi_channel, 36);
+	carlinkit_msg_free(&msg);
+
+	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_PAIRED_PHONES);
+	ASSERT_EQ(msg.paired_phones.count, 2);
+	ASSERT_STR_EQ(msg.paired_phones.phones[1].bt_address,
+		      "00:11:22:33:44:55");
+	ASSERT_STR_EQ(msg.paired_phones.phones[1].name, "Phone");
+	ASSERT_STR_EQ(msg.paired_phones.phones[1].type, "CarPlay");
+	carlinkit_msg_free(&msg);
+	ASSERT_NULL(msg.paired_phones.phones);
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, info_phone);
+	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_PHONE_INFO);
+	ASSERT_NOT_NULL(msg.phone_info.link_type);
+	ASSERT_STR_EQ(msg.phone_info.link_type, "CarPlay");
+	ASSERT_NOT_NULL(msg.phone_info.model);
+	ASSERT_STR_EQ(msg.phone_info.model, "Model-1");
+	ASSERT_NOT_NULL(msg.phone_info.os_version);
+	ASSERT_STR_EQ(msg.phone_info.os_version, "1.2.3");
+	ASSERT_NULL(msg.phone_info.bt_address);
+	ASSERT_NULL(msg.phone_info.bt_name);
+	carlinkit_msg_free(&msg);
+	ASSERT_NULL(msg.phone_info.link_type);
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+
+	/* A list from 0x12 has no types */
+	dispatch_text(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST,
+		      "00:11:22:33:44:55Phone\n");
+	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
+	ASSERT_EQ(msg.type, CARLINKIT_MSG_PAIRED_PHONES);
+	ASSERT_EQ(msg.paired_phones.count, 1);
+	ASSERT_NULL(msg.paired_phones.phones[0].type);
+	carlinkit_msg_free(&msg);
+
+	/* A message with nothing the library keeps tells nothing */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"cpuTemp\":50}");
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+
+	ASSERT_EQ(carlinkit_get_dongle_info(ctx, &info), CARLINKIT_OK);
+	ASSERT_NOT_NULL(info.firmware_version);
+	ASSERT_NOT_NULL(info.box_type);
+	ASSERT_STR_EQ(info.box_type, "XX");
+	ASSERT_NOT_NULL(info.hw_version);
+	ASSERT_EQ(info.wifi_channel, 36);
+	carlinkit_dongle_info_free(&info);
+	ASSERT_NULL(info.box_type);
+	ASSERT_EQ(info.wifi_channel, 0);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 /* --- Callback delivery tests --- */
 
 /* What the callbacks received */
@@ -1558,6 +1644,9 @@ static struct {
 	enum carlinkit_audio_channel audio_channel;
 	enum carlinkit_phone_type phone;
 	char text[32];
+	char info[32];
+	size_t paired;
+	uint8_t wifi_channel;
 	uint32_t duration_ms;
 	uint32_t command;
 	float volume;
@@ -1640,7 +1729,30 @@ static void on_dongle_info(struct carlinkit_ctx *ctx,
 			   const struct carlinkit_dongle_info *info, void *user)
 {
 	see(user);
-	snprintf(seen.text, sizeof(seen.text), "%s", info->firmware_version);
+	snprintf(seen.text, sizeof(seen.text), "%s",
+		 info->firmware_version ? info->firmware_version : "");
+	snprintf(seen.info, sizeof(seen.info), "%s",
+		 info->box_type ? info->box_type : "");
+	seen.wifi_channel = info->wifi_channel;
+}
+
+static void on_phone_info(struct carlinkit_ctx *ctx,
+			  const struct carlinkit_phone_info *info, void *user)
+{
+	see(user);
+	snprintf(seen.info, sizeof(seen.info), "%s",
+		 info->link_type ? info->link_type : "");
+}
+
+static void on_paired_phones(struct carlinkit_ctx *ctx,
+			     const struct carlinkit_paired_phone *phones,
+			     size_t count, void *user)
+{
+	see(user);
+	seen.paired = count;
+	if (count)
+		snprintf(seen.info, sizeof(seen.info), "%s",
+			 phones[0].bt_address);
 }
 
 static void on_command(struct carlinkit_ctx *ctx, uint32_t command, void *user)
@@ -1660,6 +1772,8 @@ static const struct carlinkit_callbacks all_callbacks = {
 	.on_request_host_ui = on_request_host_ui,
 	.on_dongle_info = on_dongle_info,
 	.on_command = on_command,
+	.on_phone_info = on_phone_info,
+	.on_paired_phones = on_paired_phones,
 	.user_data = &seen,
 };
 
@@ -1799,6 +1913,56 @@ static void test_callback_events(void)
  * Without a callback, async mode drops the message.  Callbacks left over from
  * an earlier async session are not used in sync mode.
  */
+/* What the dongle says about itself and its phones, through callbacks */
+static void test_callback_info(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(callback_info);
+	ctx = make_test_ctx();
+	ASSERT_NOT_NULL(ctx);
+	ctx->async_mode = true;
+	ctx->callbacks = all_callbacks;
+
+	/* The list came last of the two */
+	dispatch(ctx, CARLINKIT_WIRE_BOX_SETTINGS, info_description,
+		 sizeof(info_description) - 1);
+	ASSERT_EQ(seen.count, 2);
+	ASSERT_EQ(seen.wifi_channel, 36);
+	ASSERT_EQ(seen.paired, 2);
+	ASSERT_STR_EQ(seen.info, "66:77:88:99:AA:BB");
+
+	dispatch(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"boxType\":\"YY\"}", 16);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_STR_EQ(seen.info, "YY");
+	ASSERT_EQ(seen.wifi_channel, 36);
+
+	dispatch(ctx, CARLINKIT_WIRE_BOX_SETTINGS, info_phone,
+		 sizeof(info_phone) - 1);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_STR_EQ(seen.info, "CarPlay");
+
+	dispatch(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, "00:11:22:33:44:55Phone\n",
+		 23);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.paired, 1);
+	ASSERT_STR_EQ(seen.info, "00:11:22:33:44:55");
+
+	/* An empty list is told as one */
+	dispatch(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST, "", 0);
+	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.paired, 0);
+
+	/* Nothing the library keeps, so nothing to tell */
+	dispatch(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"cpuTemp\":50}", 14);
+	dispatch(ctx, CARLINKIT_WIRE_BOX_SETTINGS, "{\"DevList\":[]}", 14);
+	ASSERT_EQ(seen.count, 0);
+	ASSERT_EQ(ctx->msg_queue.count, 0);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 static void test_callback_unused(void)
 {
 	static const struct {
@@ -1816,8 +1980,15 @@ static void test_callback_unused(void)
 		{ CARLINKIT_WIRE_COMMAND, wifi_connected_payload,
 		  sizeof(wifi_connected_payload) },
 		{ CARLINKIT_WIRE_SOFTWARE_VERSION, "2.0.1", 5 },
+		{ CARLINKIT_WIRE_BOX_SETTINGS, info_description,
+		  sizeof(info_description) - 1 },
+		{ CARLINKIT_WIRE_BOX_SETTINGS, info_phone,
+		  sizeof(info_phone) - 1 },
+		{ CARLINKIT_WIRE_BT_PAIRED_LIST, "00:11:22:33:44:55Phone\n",
+		  23 },
 	};
 	struct carlinkit_ctx *ctx;
+	size_t queued;
 	size_t i;
 
 	TEST(callback_unused);
@@ -1835,9 +2006,10 @@ static void test_callback_unused(void)
 	ctx->async_mode = false;
 	ctx->callbacks = all_callbacks;
 	for (i = 0; i < ARRAY_SIZE(msgs); i++) {
+		queued = ctx->msg_queue.count;
 		dispatch(ctx, msgs[i].type, msgs[i].data, msgs[i].len);
 		ASSERT_EQ(seen.count, 0);
-		ASSERT_EQ(ctx->msg_queue.count, i + 1);
+		ASSERT_TRUE(ctx->msg_queue.count > queued);
 	}
 
 	free_test_ctx(ctx);
@@ -1887,9 +2059,11 @@ void test_process(void)
 	test_info_paired_many();
 	test_info_phone();
 	test_info_phone_replaced();
+	test_info_queue();
 
 	/* Callback delivery */
 	test_callback_streams();
 	test_callback_events();
+	test_callback_info();
 	test_callback_unused();
 }

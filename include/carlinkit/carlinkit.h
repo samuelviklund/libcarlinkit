@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 17
-#define CARLINKIT_VERSION_PATCH 6
+#define CARLINKIT_VERSION_MINOR 18
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -190,12 +190,43 @@ struct carlinkit_audio_info {
 
 /*
  * Dongle information
+ *
+ * A string is NULL until the dongle has sent it.  The box type, the product
+ * type and the hardware version are the dongle's own words for what it is.
  */
 struct carlinkit_dongle_info {
 	const char *firmware_version;
 	const char *bt_address;
 	const char *bt_name;
 	const char *wifi_name;
+	const char *box_type;
+	const char *product_type;
+	const char *hw_version;
+	uint8_t wifi_channel; /* 0 if not known */
+};
+
+/*
+ * What the dongle says about the phone that is connected
+ *
+ * It comes in parts, so this is what is known so far: at first often only
+ * the link type.  A string is NULL when not known.  It is about the phone
+ * that on_phone reported, and no longer holds once that phone is gone.
+ */
+struct carlinkit_phone_info {
+	const char *link_type; /* such as "CarPlay", in the dongle's words */
+	const char *model;
+	const char *os_version;
+	const char *bt_address; /* NULL for a phone on a cable */
+	const char *bt_name;	/* NULL for a phone on a cable */
+};
+
+/*
+ * A phone the dongle is paired with
+ */
+struct carlinkit_paired_phone {
+	const char *bt_address;
+	const char *name; /* NULL if it has none */
+	const char *type; /* as link_type above, or NULL if not said */
 };
 
 /*
@@ -335,6 +366,19 @@ typedef void (*carlinkit_dongle_info_cb)(
 	struct carlinkit_ctx *ctx, const struct carlinkit_dongle_info *info,
 	void *user);
 
+typedef void (*carlinkit_phone_info_cb)(struct carlinkit_ctx *ctx,
+					const struct carlinkit_phone_info *info,
+					void *user);
+
+/*
+ * The phones the dongle is paired with, all of them each time.  The dongle
+ * sends its list more than once, so the same phones may be reported again.
+ * phones is NULL when count is 0.
+ */
+typedef void (*carlinkit_paired_phones_cb)(
+	struct carlinkit_ctx *ctx, const struct carlinkit_paired_phone *phones,
+	size_t count, void *user);
+
 typedef void (*carlinkit_audio_command_cb)(struct carlinkit_ctx *ctx,
 					   enum carlinkit_audio_command command,
 					   enum carlinkit_audio_channel channel,
@@ -384,6 +428,8 @@ struct carlinkit_callbacks {
 	carlinkit_album_cover_cb on_album_cover;
 	carlinkit_audio_volume_cb on_audio_volume;
 	carlinkit_command_cb on_command;
+	carlinkit_phone_info_cb on_phone_info;
+	carlinkit_paired_phones_cb on_paired_phones;
 	void *user_data;
 };
 
@@ -403,6 +449,8 @@ enum carlinkit_msg_type {
 	CARLINKIT_MSG_ALBUM_COVER = 10,
 	CARLINKIT_MSG_AUDIO_VOLUME = 11,
 	CARLINKIT_MSG_COMMAND = 12,
+	CARLINKIT_MSG_PHONE_INFO = 13,
+	CARLINKIT_MSG_PAIRED_PHONES = 14,
 };
 
 /*
@@ -440,6 +488,11 @@ struct carlinkit_msg {
 			uint32_t duration_ms;
 		} audio_volume;
 		uint32_t command;
+		struct carlinkit_phone_info phone_info;
+		struct {
+			struct carlinkit_paired_phone *phones;
+			size_t count;
+		} paired_phones;
 	};
 };
 

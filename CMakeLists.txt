@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(libcarlinkit
-    VERSION 0.17.6
+    VERSION 0.18.0
     DESCRIPTION "Carlinkit dongle communication library"
     LANGUAGES C
 )

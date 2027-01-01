@@ -183,15 +183,6 @@ void carlinkit_stats_usb_read_error(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_usb_write_error(struct carlinkit_stats_internal *stats);
 void carlinkit_stats_protocol_error(struct carlinkit_stats_internal *stats);
 
-/*
- * A phone the dongle is paired with
- */
-struct carlinkit_paired_phone {
-	char *address;
-	char *name; /* NULL if it has none */
-	char *type; /* NULL if the list came without it (0x12) */
-};
-
 /* Phones kept of a list; what a dongle lists beyond them is left out */
 #define CARLINKIT_MAX_PAIRED 32
 
@@ -318,10 +309,24 @@ int carlinkit_process_video(struct carlinkit_ctx *ctx, const uint8_t *data,
 int carlinkit_process_audio(struct carlinkit_ctx *ctx, const uint8_t *data,
 			    size_t len);
 void carlinkit_media_reset(struct carlinkit_ctx *ctx);
-void carlinkit_info_settings(struct carlinkit_ctx *ctx, const uint8_t *data,
-			     size_t len);
+/* What a settings message was about, for carlinkit_info_settings() */
+#define CARLINKIT_INFO_DONGLE 0x1u
+#define CARLINKIT_INFO_PAIRED 0x2u
+#define CARLINKIT_INFO_PHONE  0x4u
+
+unsigned int carlinkit_info_settings(struct carlinkit_ctx *ctx,
+				     const uint8_t *data, size_t len);
 void carlinkit_info_paired(struct carlinkit_ctx *ctx, const uint8_t *data,
 			   size_t len);
+bool carlinkit_info_dongle_snapshot(struct carlinkit_ctx *ctx,
+				    struct carlinkit_dongle_info *out);
+bool carlinkit_info_phone_snapshot(struct carlinkit_ctx *ctx,
+				   struct carlinkit_phone_info *out);
+bool carlinkit_info_paired_snapshot(struct carlinkit_ctx *ctx,
+				    struct carlinkit_paired_phone **phones,
+				    size_t *count);
+void carlinkit_info_paired_free(struct carlinkit_paired_phone *paired,
+				size_t count);
 void carlinkit_info_phone_reset(struct carlinkit_ctx *ctx);
 void carlinkit_info_reset(struct carlinkit_ctx *ctx);
 

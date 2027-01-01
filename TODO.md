@@ -141,12 +141,16 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [ ] A phone on a cable has no address, so one that replaces another is
       only noticed by the 0x04 in between. On wireless the address tells
       them apart, which is not tested on hardware.
-- [ ] Report the fields that were seen on hardware to the application,
-      through the callbacks and the sync queue. Look at the ABI before a
-      public struct grows. The phone's `btName` must not end up in the
-      dongle's `bt_name`.
-- [ ] Show the model, the hardware version and the WiFi channel in
-      `carlinkit_dongle_info`.
+- [x] Report the fields that were seen on hardware to the application,
+      through the callbacks and the sync queue: `on_dongle_info` with more
+      fields, `on_phone_info` and `on_paired_phones` (0.18.0). The public
+      structs grew, which the new minor version allows.
+- [x] Show the box type, the product type, the hardware version and the
+      WiFi channel in `carlinkit_dongle_info`.
+- [x] All three parts were seen on hardware through
+      `carlinkit_dongle_info`, with a CarPlay phone on a cable.
+- [ ] See a phone on wireless, which has an address and a name in
+      `on_phone_info`.
 - [x] Tests with the messages of the made-up recording: 0x02 does not
       clear a link type that came before it, and a 0x19 with an empty
       `DevList` does not empty the list that 0x12 gave.

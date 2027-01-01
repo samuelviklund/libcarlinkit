@@ -75,7 +75,7 @@ Built into `build/examples`:
 - `carlinkit_player` - show the video, play the audio, and send the mouse as touch, a drag with Ctrl held as a two-finger pinch, the fingers on a touchscreen as multi-touch, and the arrow keys, Enter, Escape, H and Space as key commands. Only built when SDL3 and FFmpeg (libavcodec) are installed
 - `carlinkit_dump` - write the video and audio to files
 - `carlinkit_record` - write every message that crosses USB, and what the application was told because of it, to a text file, with video, audio and album covers cut down to their headers and what could name a phone replaced. Read the file before sharing it: media information, such as the title of a song, is kept
-- `carlinkit_dongle_info` - print the dongle's information
+- `carlinkit_dongle_info` - print what the dongle says about itself and its phones
 - `carlinkit_reconnect_test` - repeat connect and disconnect
 
 `carlinkit_simple` and `carlinkit_player` take `-W` to turn on `config.wireless`, and `-?` lists their options.
@@ -488,6 +488,44 @@ carlinkit_get_dongle_info(ctx, &info);
 /* ... use info ... */
 carlinkit_dongle_info_free(&info);
 ```
+
+Besides its names and addresses the dongle tells what it is: `box_type`,
+`product_type`, `hw_version` and the `wifi_channel` it uses. These come a
+moment after the others, so `on_dongle_info` is called more than once, each
+time with all that is known.
+
+### Phones
+
+```c
+/* What the dongle says about the phone that is connected */
+void on_phone_info(struct carlinkit_ctx *ctx,
+		   const struct carlinkit_phone_info *info, void *user)
+{
+	if (info->link_type)
+		printf("Link: %s\n", info->link_type);
+	if (info->model)
+		printf("Model: %s\n", info->model);
+}
+
+/* The phones the dongle is paired with */
+void on_paired_phones(struct carlinkit_ctx *ctx,
+		      const struct carlinkit_paired_phone *phones,
+		      size_t count, void *user)
+{
+	printf("%zu paired\n", count);
+}
+
+callbacks.on_phone_info = on_phone_info;
+callbacks.on_paired_phones = on_paired_phones;
+```
+
+`on_phone_info` comes in parts: at first often only the link type, and the
+model and the system version a few seconds later. The first part can arrive
+just before `on_phone`. A phone on a cable has no Bluetooth address or name
+here. The dongle sends its list of paired phones more than once, so
+`on_paired_phones` repeats; the `type` of a phone is not in every list. In
+sync mode these are `CARLINKIT_MSG_PHONE_INFO` and
+`CARLINKIT_MSG_PAIRED_PHONES`. Tested on a cable with CarPlay only.
 
 ### Statistics
 

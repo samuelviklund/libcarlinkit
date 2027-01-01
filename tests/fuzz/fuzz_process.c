@@ -48,6 +48,31 @@ static void touch_dongle_info(const struct carlinkit_dongle_info *info)
 	touch_str(info->bt_address);
 	touch_str(info->bt_name);
 	touch_str(info->wifi_name);
+	touch_str(info->box_type);
+	touch_str(info->product_type);
+	touch_str(info->hw_version);
+	sink = sink + info->wifi_channel;
+}
+
+static void touch_phone_info(const struct carlinkit_phone_info *info)
+{
+	touch_str(info->link_type);
+	touch_str(info->model);
+	touch_str(info->os_version);
+	touch_str(info->bt_address);
+	touch_str(info->bt_name);
+}
+
+static void touch_paired_phones(const struct carlinkit_paired_phone *phones,
+				size_t count)
+{
+	size_t i;
+
+	for (i = 0; i < count; i++) {
+		touch_str(phones[i].bt_address);
+		touch_str(phones[i].name);
+		touch_str(phones[i].type);
+	}
 }
 
 static void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
@@ -82,6 +107,19 @@ static void on_dongle_info(struct carlinkit_ctx *ctx,
 	touch_dongle_info(info);
 }
 
+static void on_phone_info(struct carlinkit_ctx *ctx,
+			  const struct carlinkit_phone_info *info, void *user)
+{
+	touch_phone_info(info);
+}
+
+static void on_paired_phones(struct carlinkit_ctx *ctx,
+			     const struct carlinkit_paired_phone *phones,
+			     size_t count, void *user)
+{
+	touch_paired_phones(phones, count);
+}
+
 static void on_album_cover(struct carlinkit_ctx *ctx, const uint8_t *data,
 			   size_t size, void *user)
 {
@@ -101,6 +139,8 @@ static const struct carlinkit_callbacks callbacks = {
 	.on_dongle_info = on_dongle_info,
 	.on_album_cover = on_album_cover,
 	.on_command = on_command,
+	.on_phone_info = on_phone_info,
+	.on_paired_phones = on_paired_phones,
 };
 
 static void drain_queue(struct carlinkit_ctx *ctx)
@@ -123,6 +163,13 @@ static void drain_queue(struct carlinkit_ctx *ctx)
 			break;
 		case CARLINKIT_MSG_ALBUM_COVER:
 			touch(msg.album_cover.data, msg.album_cover.size);
+			break;
+		case CARLINKIT_MSG_PHONE_INFO:
+			touch_phone_info(&msg.phone_info);
+			break;
+		case CARLINKIT_MSG_PAIRED_PHONES:
+			touch_paired_phones(msg.paired_phones.phones,
+					    msg.paired_phones.count);
 			break;
 		default:
 			break;

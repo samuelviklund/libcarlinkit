@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Print dongle information (firmware, BT address, BT/WiFi names)
+ * Print what the dongle says about itself (firmware, names, type, hardware)
+ * and about its phones: the ones it is paired with and the one connected
  */
 
 #include <stdio.h>
@@ -32,7 +33,54 @@ static void on_dongle_info(struct carlinkit_ctx *ctx,
 		printf("  BT Name:      %s\n", info->bt_name);
 	if (info->wifi_name)
 		printf("  WiFi Name:    %s\n", info->wifi_name);
+	if (info->box_type)
+		printf("  Box Type:     %s\n", info->box_type);
+	if (info->product_type)
+		printf("  Product Type: %s\n", info->product_type);
+	if (info->hw_version)
+		printf("  HW Version:   %s\n", info->hw_version);
+	if (info->wifi_channel)
+		printf("  WiFi Channel: %u\n", info->wifi_channel);
 	printf("-------------------\n");
+}
+
+static void on_phone_info(struct carlinkit_ctx *ctx,
+			  const struct carlinkit_phone_info *info, void *user)
+{
+	(void)ctx;
+	(void)user;
+
+	printf("--- Phone Info ---\n");
+	if (info->link_type)
+		printf("  Link Type:    %s\n", info->link_type);
+	if (info->model)
+		printf("  Model:        %s\n", info->model);
+	if (info->os_version)
+		printf("  OS Version:   %s\n", info->os_version);
+	if (info->bt_address)
+		printf("  BT Address:   %s\n", info->bt_address);
+	if (info->bt_name)
+		printf("  BT Name:      %s\n", info->bt_name);
+	printf("------------------\n");
+}
+
+static void on_paired_phones(struct carlinkit_ctx *ctx,
+			     const struct carlinkit_paired_phone *phones,
+			     size_t count, void *user)
+{
+	size_t i;
+
+	(void)ctx;
+	(void)user;
+
+	printf("--- Paired Phones: %zu ---\n", count);
+	for (i = 0; i < count; i++)
+		printf("  %s  %s%s%s%s\n", phones[i].bt_address,
+		       phones[i].name ? phones[i].name : "(no name)",
+		       phones[i].type ? " (" : "",
+		       phones[i].type ? phones[i].type : "",
+		       phones[i].type ? ")" : "");
+	printf("------------------------\n");
 }
 
 static void on_disconnect(struct carlinkit_ctx *ctx,
@@ -84,6 +132,8 @@ int main(void)
 	}
 
 	cb.on_dongle_info = on_dongle_info;
+	cb.on_phone_info = on_phone_info;
+	cb.on_paired_phones = on_paired_phones;
 	cb.on_disconnect = on_disconnect;
 
 	ret = carlinkit_start(ctx, &cb);
@@ -114,6 +164,18 @@ int main(void)
 			       info.bt_name ? info.bt_name : "(unknown)");
 			printf("  WiFi Name:    %s\n",
 			       info.wifi_name ? info.wifi_name : "(unknown)");
+			printf("  Box Type:     %s\n",
+			       info.box_type ? info.box_type : "(unknown)");
+			printf("  Product Type: %s\n",
+			       info.product_type ? info.product_type :
+						   "(unknown)");
+			printf("  HW Version:   %s\n",
+			       info.hw_version ? info.hw_version : "(unknown)");
+			if (info.wifi_channel)
+				printf("  WiFi Channel: %u\n",
+				       info.wifi_channel);
+			else
+				printf("  WiFi Channel: (unknown)\n");
 			carlinkit_dongle_info_free(&info);
 		}
 	}

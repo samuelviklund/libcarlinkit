@@ -24,14 +24,15 @@ static void set_string(char **field, char *value)
 	*field = value;
 }
 
-static void free_paired(struct carlinkit_paired_phone *paired, size_t count)
+void carlinkit_info_paired_free(struct carlinkit_paired_phone *paired,
+				size_t count)
 {
 	size_t i;
 
 	for (i = 0; i < count; i++) {
-		free(paired[i].address);
-		free(paired[i].name);
-		free(paired[i].type);
+		free((void *)paired[i].bt_address);
+		free((void *)paired[i].name);
+		free((void *)paired[i].type);
 	}
 	free(paired);
 }
@@ -40,7 +41,7 @@ static void free_paired(struct carlinkit_paired_phone *paired, size_t count)
 static void set_paired(struct carlinkit_info *info,
 		       struct carlinkit_paired_phone *paired, size_t count)
 {
-	free_paired(info->paired, info->paired_count);
+	carlinkit_info_paired_free(info->paired, info->paired_count);
 	info->paired = paired;
 	info->paired_count = count;
 }
@@ -136,7 +137,7 @@ read_dev_list(const struct json_value *list, size_t *count)
 			free(address);
 			continue;
 		}
-		paired[*count].address = address;
+		paired[*count].bt_address = address;
 		paired[*count].name = member_string(&dev, "name");
 		paired[*count].type = member_string(&dev, "type");
 		(*count)++;
@@ -150,12 +151,33 @@ read_dev_list(const struct json_value *list, size_t *count)
 	return paired;
 }
 
-/*
- * Process a settings message (0x19): JSON text without a terminator
- */
-void carlinkit_info_settings(struct carlinkit_ctx *ctx, const uint8_t *data,
-			     size_t len)
+static bool has_any(const struct json_value *json, const char *const *keys,
+		    size_t count)
 {
+	struct json_value member;
+	size_t i;
+
+	for (i = 0; i < count; i++) {
+		if (json_member(json, keys[i], &member))
+			return true;
+	}
+
+	return false;
+}
+
+/*
+ * Process a settings message (0x19): JSON text without a terminator.
+ * Returns which parts it was about, as CARLINKIT_INFO_ flags.
+ */
+unsigned int carlinkit_info_settings(struct carlinkit_ctx *ctx,
+				     const uint8_t *data, size_t len)
+{
+	static const char *const dongle_keys[] = { "boxType", "productType",
+						   "hwVersion", "WiFiChannel" };
+	static const char *const phone_keys[] = { "MDLinkType", "MDModel",
+						  "MDOSVersion", "btMacAddr",
+						  "btName" };
+	unsigned int about = 0;
 	struct carlinkit_info *info = &ctx->info;
 	struct carlinkit_paired_phone *paired = NULL;
 	struct json_value json, member;
@@ -165,8 +187,13 @@ void carlinkit_info_settings(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 	if (!json_root((const char *)data, len, &json)) {
 		log_debug("box settings message without JSON");
-		return;
+		return 0;
 	}
+
+	if (has_any(&json, dongle_keys, ARRAY_SIZE(dongle_keys)))
+		about |= CARLINKIT_INFO_DONGLE;
+	if (has_any(&json, phone_keys, ARRAY_SIZE(phone_keys)))
+		about |= CARLINKIT_INFO_PHONE;
 
 	/* An empty list may be one that was not filled in: it changes nothing */
 	if (json_member(&json, "DevList", &member))
@@ -181,8 +208,10 @@ void carlinkit_info_settings(struct carlinkit_ctx *ctx, const uint8_t *data,
 	if (json_member(&json, "WiFiChannel", &member) &&
 	    json_int(&member, &channel) && channel > 0 && channel <= UINT8_MAX)
 		info->wifi_channel = (uint8_t)channel;
-	if (paired)
+	if (paired) {
 		set_paired(info, paired, count);
+		about |= CARLINKIT_INFO_PAIRED;
+	}
 
 	/*
 	 * Another address is another phone.  A phone on a cable has none, so
@@ -201,6 +230,8 @@ void carlinkit_info_settings(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 	free(address);
 	log_debug("box settings message");
+
+	return about;
 }
 
 static bool is_address(const uint8_t *text)
@@ -242,9 +273,9 @@ void carlinkit_info_paired(struct carlinkit_ctx *ctx, const uint8_t *data,
 		    !is_address(line))
 			continue;
 
-		paired[count].address =
+		paired[count].bt_address =
 			strndup((const char *)line, ADDRESS_LEN);
-		if (!paired[count].address)
+		if (!paired[count].bt_address)
 			break;
 		if (line_len > ADDRESS_LEN)
 			paired[count].name =
@@ -264,4 +295,101 @@ void carlinkit_info_paired(struct carlinkit_ctx *ctx, const uint8_t *data,
 
 	/* Neither a name nor an address belongs in a log */
 	log_debug("paired devices: %zu", count);
+}
+
+/* Returns false if there is no memory for the copy */
+static bool dup_string(const char **out, const char *str)
+{
+	*out = str ? strdup(str) : NULL;
+
+	return !str || *out;
+}
+
+/*
+ * Copy what is known of the dongle.  Returns false if memory ran out, with
+ * the copy in part; free it either way.
+ */
+bool carlinkit_info_dongle_snapshot(struct carlinkit_ctx *ctx,
+				    struct carlinkit_dongle_info *out)
+{
+	const struct carlinkit_info *info = &ctx->info;
+	bool ok;
+
+	memset(out, 0, sizeof(*out));
+
+	pthread_mutex_lock(&ctx->state_lock);
+	ok = dup_string(&out->firmware_version, ctx->dongle_firmware_version);
+	ok = dup_string(&out->bt_address, ctx->dongle_bt_address) && ok;
+	ok = dup_string(&out->bt_name, ctx->dongle_bt_name) && ok;
+	ok = dup_string(&out->wifi_name, ctx->dongle_wifi_name) && ok;
+	ok = dup_string(&out->box_type, info->box_type) && ok;
+	ok = dup_string(&out->product_type, info->product_type) && ok;
+	ok = dup_string(&out->hw_version, info->hw_version) && ok;
+	out->wifi_channel = info->wifi_channel;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return ok;
+}
+
+/*
+ * Copy what is known of the phone that is connected, as above
+ */
+bool carlinkit_info_phone_snapshot(struct carlinkit_ctx *ctx,
+				   struct carlinkit_phone_info *out)
+{
+	const struct carlinkit_info *info = &ctx->info;
+	bool ok;
+
+	memset(out, 0, sizeof(*out));
+
+	pthread_mutex_lock(&ctx->state_lock);
+	ok = dup_string(&out->link_type, info->phone_link_type);
+	ok = dup_string(&out->model, info->phone_model) && ok;
+	ok = dup_string(&out->os_version, info->phone_os_version) && ok;
+	ok = dup_string(&out->bt_address, info->phone_address) && ok;
+	ok = dup_string(&out->bt_name, info->phone_name) && ok;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return ok;
+}
+
+/*
+ * Copy the list of paired phones, as above
+ */
+bool carlinkit_info_paired_snapshot(struct carlinkit_ctx *ctx,
+				    struct carlinkit_paired_phone **phones,
+				    size_t *count)
+{
+	const struct carlinkit_info *info = &ctx->info;
+	const struct carlinkit_paired_phone *from;
+	struct carlinkit_paired_phone *copy;
+	bool ok = true;
+	size_t i;
+
+	*phones = NULL;
+	*count = 0;
+
+	pthread_mutex_lock(&ctx->state_lock);
+	if (!info->paired_count) {
+		pthread_mutex_unlock(&ctx->state_lock);
+		return true;
+	}
+
+	copy = calloc(info->paired_count, sizeof(*copy));
+	if (!copy) {
+		pthread_mutex_unlock(&ctx->state_lock);
+		return false;
+	}
+
+	for (i = 0; i < info->paired_count; i++) {
+		from = &info->paired[i];
+		ok = dup_string(&copy[i].bt_address, from->bt_address) && ok;
+		ok = dup_string(&copy[i].name, from->name) && ok;
+		ok = dup_string(&copy[i].type, from->type) && ok;
+	}
+	*phones = copy;
+	*count = info->paired_count;
+	pthread_mutex_unlock(&ctx->state_lock);
+
+	return ok;
 }

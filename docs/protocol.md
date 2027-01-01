@@ -210,8 +210,8 @@ not been tried.
 | 0x0A | the dongle's Bluetooth address, text | `on_dongle_info` | host |
 | 0x0D | the dongle's Bluetooth name, text | `on_dongle_info` | hw |
 | 0x0E | the dongle's WiFi name, text | `on_dongle_info` | hw |
-| 0x12 | the phones the dongle is paired with, see below | keeps the list, logs how many | hw |
-| 0x19 | JSON from the dongle, see below | keeps some of it, see below | hw |
+| 0x12 | the phones the dongle is paired with, see below | `on_paired_phones`; logs how many | hw |
+| 0x19 | JSON from the dongle, see below | `on_dongle_info`, `on_paired_phones`, `on_phone_info`, see below | hw |
 | 0x23 | a wireless attempt begins; the phone's address | keeps waiting for the phone | hw |
 | 0x24 | Bluetooth is up; the phone's address | keeps waiting for the phone | hw |
 | 0x25 | the wireless attempt ended, no payload | stops the longer wait | hw |
@@ -246,7 +246,12 @@ which a 0x12 or a `DevList` with phones in it replaces. An empty `DevList`
 changes nothing. Of the phone that is connected it keeps `MDLinkType`,
 `MDModel`, `MDOSVersion`, `btMacAddr` and `btName`, until 0x04 or until a
 0x19 names another address. A key that is missing leaves what was known, and
-an empty string clears it. None of this reaches the application yet.
+an empty string clears it.
+
+After a 0x19 the application is told each part that the message had a key of:
+the dongle through `on_dongle_info`, the list through `on_paired_phones`
+when it was replaced, and the phone through `on_phone_info`. A 0x12 is told
+through `on_paired_phones` as well, so the list comes twice at the start.
 
 After a name was set with 0x0D or 0x0E, the dongle sends the same type back
 with the new name.

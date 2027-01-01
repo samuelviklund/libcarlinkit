@@ -719,20 +719,10 @@ static void deliver_dongle_info(struct carlinkit_ctx *ctx)
 {
 	struct carlinkit_callbacks cb;
 	struct carlinkit_msg msg = { 0 };
-	struct carlinkit_dongle_info *info = &msg.dongle_info;
 
+	/* Without memory for all of it, what there was memory for */
 	msg.type = CARLINKIT_MSG_DONGLE_INFO;
-
-	pthread_mutex_lock(&ctx->state_lock);
-	if (ctx->dongle_firmware_version)
-		info->firmware_version = strdup(ctx->dongle_firmware_version);
-	if (ctx->dongle_bt_address)
-		info->bt_address = strdup(ctx->dongle_bt_address);
-	if (ctx->dongle_bt_name)
-		info->bt_name = strdup(ctx->dongle_bt_name);
-	if (ctx->dongle_wifi_name)
-		info->wifi_name = strdup(ctx->dongle_wifi_name);
-	pthread_mutex_unlock(&ctx->state_lock);
+	carlinkit_info_dongle_snapshot(ctx, &msg.dongle_info);
 
 	if (!get_callbacks(ctx, &cb)) {
 		queue_msg(ctx, &msg);
@@ -740,8 +730,74 @@ static void deliver_dongle_info(struct carlinkit_ctx *ctx)
 	}
 
 	if (cb.on_dongle_info)
-		cb.on_dongle_info(ctx, info, cb.user_data);
+		cb.on_dongle_info(ctx, &msg.dongle_info, cb.user_data);
 	carlinkit_msg_free(&msg);
+}
+
+/*
+ * Deliver what is known of the phone that is connected
+ */
+static void deliver_phone_info(struct carlinkit_ctx *ctx)
+{
+	struct carlinkit_callbacks cb;
+	struct carlinkit_msg msg = { 0 };
+
+	msg.type = CARLINKIT_MSG_PHONE_INFO;
+	if (!carlinkit_info_phone_snapshot(ctx, &msg.phone_info)) {
+		carlinkit_msg_free(&msg);
+		return;
+	}
+
+	if (!get_callbacks(ctx, &cb)) {
+		queue_msg(ctx, &msg);
+		return;
+	}
+
+	if (cb.on_phone_info)
+		cb.on_phone_info(ctx, &msg.phone_info, cb.user_data);
+	carlinkit_msg_free(&msg);
+}
+
+/*
+ * Deliver the list of paired phones
+ */
+static void deliver_paired_phones(struct carlinkit_ctx *ctx)
+{
+	struct carlinkit_callbacks cb;
+	struct carlinkit_msg msg = { 0 };
+
+	msg.type = CARLINKIT_MSG_PAIRED_PHONES;
+	if (!carlinkit_info_paired_snapshot(ctx, &msg.paired_phones.phones,
+					    &msg.paired_phones.count)) {
+		carlinkit_msg_free(&msg);
+		return;
+	}
+
+	if (!get_callbacks(ctx, &cb)) {
+		queue_msg(ctx, &msg);
+		return;
+	}
+
+	if (cb.on_paired_phones)
+		cb.on_paired_phones(ctx, msg.paired_phones.phones,
+				    msg.paired_phones.count, cb.user_data);
+	carlinkit_msg_free(&msg);
+}
+
+/*
+ * Process a settings message and deliver what it was about
+ */
+static void process_settings(struct carlinkit_ctx *ctx, const uint8_t *data,
+			     size_t len)
+{
+	unsigned int about = carlinkit_info_settings(ctx, data, len);
+
+	if (about & CARLINKIT_INFO_DONGLE)
+		deliver_dongle_info(ctx);
+	if (about & CARLINKIT_INFO_PAIRED)
+		deliver_paired_phones(ctx);
+	if (about & CARLINKIT_INFO_PHONE)
+		deliver_phone_info(ctx);
 }
 
 /*
@@ -810,7 +866,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 		break;
 
 	case CARLINKIT_WIRE_BOX_SETTINGS:
-		carlinkit_info_settings(ctx, payload, len);
+		process_settings(ctx, payload, len);
 		break;
 
 	case CARLINKIT_WIRE_BT_CONNECTING:
@@ -824,6 +880,7 @@ int carlinkit_process_message(struct carlinkit_ctx *ctx,
 
 	case CARLINKIT_WIRE_BT_PAIRED_LIST:
 		carlinkit_info_paired(ctx, payload, len);
+		deliver_paired_phones(ctx);
 		break;
 
 	default:

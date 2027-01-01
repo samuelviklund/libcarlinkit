@@ -170,6 +170,33 @@ event_on_dongle_info(struct carlinkit_ctx *ctx,
 	log->line(log, "dongle_info");
 }
 
+static inline void event_on_phone_info(struct carlinkit_ctx *ctx,
+				       const struct carlinkit_phone_info *info,
+				       void *user)
+{
+	struct event_log *log = user;
+
+	(void)ctx;
+	(void)info;
+
+	log->line(log, "phone_info");
+}
+
+static inline void
+event_on_paired_phones(struct carlinkit_ctx *ctx,
+		       const struct carlinkit_paired_phone *phones,
+		       size_t count, void *user)
+{
+	struct event_log *log = user;
+	char text[64];
+
+	(void)ctx;
+	(void)phones;
+
+	snprintf(text, sizeof(text), "paired_phones %zu", count);
+	log->line(log, text);
+}
+
 /* Have every event that comes from a message of the dongle go to log */
 static inline void event_callbacks(struct carlinkit_callbacks *callbacks,
 				   struct event_log *log)
@@ -184,6 +211,8 @@ static inline void event_callbacks(struct carlinkit_callbacks *callbacks,
 	callbacks->on_command = event_on_command;
 	callbacks->on_request_host_ui = event_on_request_host_ui;
 	callbacks->on_dongle_info = event_on_dongle_info;
+	callbacks->on_phone_info = event_on_phone_info;
+	callbacks->on_paired_phones = event_on_paired_phones;
 	callbacks->user_data = log;
 }
 

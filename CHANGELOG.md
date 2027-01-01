@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
+
+Applications must be built again: `struct carlinkit_dongle_info`, `struct carlinkit_callbacks` and `struct carlinkit_msg` have grown.
+
+### Features
+
+- `struct carlinkit_dongle_info` also has `box_type`, `product_type`, `hw_version` and `wifi_channel`, which the dongle sends in its settings message (0x19). `on_dongle_info` is called again when they arrive, and `carlinkit_get_dongle_info()` returns them
+- `on_phone_info` (`CARLINKIT_MSG_PHONE_INFO`) reports what the dongle says about the phone that is connected: the link type, the model, the system version and, for a wireless phone, its Bluetooth address and name
+- `on_paired_phones` (`CARLINKIT_MSG_PAIRED_PHONES`) reports the phones the dongle is paired with, each with its address, its name and, when the dongle says it, its type
+- `carlinkit_dongle_info` prints the box type, the product type, the hardware version and the WiFi channel, the phones the dongle is paired with and what it says about the one that is connected; `carlinkit_record` writes `phone_info` and `paired_phones` events, so recordings made before need those lines to replay
 
 ### Bug Fixes
 
@@ -10,14 +19,14 @@
 ### Other Changes
 
 - The JSON text from the dongle is read by a reader of its own in `src/json.c`, which takes a length, needs no terminator and follows objects and arrays. It replaces `json_get_string` and `json_get_int`, which searched terminated text for a key
-- The library keeps what the dongle says about itself in its settings message (0x19): `boxType`, `productType`, `hwVersion` and `WiFiChannel`, the phones it is paired with, from that message or from the list it sends on its own (0x12), and the link type, model, system version, address and name of the phone that is connected. Each lives as long as what it describes, and a message with only some of the keys changes only those. Nothing of it is reported to the application yet
+- The library keeps what the dongle says about itself in its settings message (0x19): `boxType`, `productType`, `hwVersion` and `WiFiChannel`, the phones it is paired with, from that message or from the list it sends on its own (0x12), and the link type, model, system version, address and name of the phone that is connected. Each lives as long as what it describes, and a message with only some of the keys changes only those
 
 ### Tests
 
 - The fake USB can let writes time out. Two tests use it: a dongle that hangs ends the connection, which can be opened again, and timeouts with a write that succeeds in between do not
 - The replay test reads a recording to its end before it compares. It stopped once it had counted the frames and events it expected, so a message near the end that told the application something more went unnoticed. Two tests with a made-up long ending hold this in place
 - The JSON tests cover nested objects, arrays and a made-up description of a dongle with two paired phones, which is also cut short at every length in a buffer without a terminator. The JSON fuzzer no longer terminates its input and visits the values in it
-- Five tests for what the dongle says about itself and its phones: keys that are missing or of another kind, both kinds of list and more phones than are kept, a phone that leaves and one that is replaced. The message fuzzer starts from a made-up settings message as well
+- Tests for what the dongle says about itself and its phones: keys that are missing or of another kind, both kinds of list and more phones than are kept, a phone that leaves and one that is replaced, and how each part reaches the callbacks, the queue and `carlinkit_get_dongle_info()`. The message fuzzer starts from a made-up settings message as well
 
 ### Documentation
 

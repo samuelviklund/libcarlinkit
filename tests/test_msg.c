@@ -63,9 +63,56 @@ static void test_msg_free_dongle_info(void)
 	msg.dongle_info.bt_address = strdup("AA:BB:CC:DD:EE:FF");
 	msg.dongle_info.bt_name = strdup("dongle");
 	msg.dongle_info.wifi_name = strdup("wifi");
+	msg.dongle_info.box_type = strdup("XX");
+	msg.dongle_info.product_type = strdup("Test_Box");
+	msg.dongle_info.hw_version = strdup("HW-1.0");
+	msg.dongle_info.wifi_channel = 36;
 
 	carlinkit_msg_free(&msg);
 	ASSERT_NULL(msg.dongle_info.firmware_version);
+	ASSERT_NULL(msg.dongle_info.hw_version);
+	PASS();
+}
+
+static void test_msg_free_phone_info(void)
+{
+	struct carlinkit_msg msg;
+
+	TEST(msg_free_phone_info);
+	memset(&msg, 0, sizeof(msg));
+	msg.type = CARLINKIT_MSG_PHONE_INFO;
+	msg.phone_info.link_type = strdup("CarPlay");
+	msg.phone_info.model = strdup("Model-1");
+	msg.phone_info.os_version = strdup("1.2.3");
+	msg.phone_info.bt_address = strdup("AA:BB:CC:DD:EE:FF");
+	msg.phone_info.bt_name = strdup("Phone");
+
+	carlinkit_msg_free(&msg);
+	ASSERT_NULL(msg.phone_info.link_type);
+	PASS();
+}
+
+static void test_msg_free_paired_phones(void)
+{
+	struct carlinkit_msg msg;
+
+	TEST(msg_free_paired_phones);
+	memset(&msg, 0, sizeof(msg));
+	msg.type = CARLINKIT_MSG_PAIRED_PHONES;
+	msg.paired_phones.phones = calloc(2, sizeof(*msg.paired_phones.phones));
+	ASSERT_NOT_NULL(msg.paired_phones.phones);
+	msg.paired_phones.count = 2;
+	msg.paired_phones.phones[0].bt_address = strdup("AA:BB:CC:DD:EE:FF");
+	msg.paired_phones.phones[0].name = strdup("Phone");
+	msg.paired_phones.phones[0].type = strdup("CarPlay");
+	msg.paired_phones.phones[1].bt_address = strdup("00:11:22:33:44:55");
+
+	carlinkit_msg_free(&msg);
+	ASSERT_NULL(msg.paired_phones.phones);
+
+	/* An empty list */
+	msg.type = CARLINKIT_MSG_PAIRED_PHONES;
+	carlinkit_msg_free(&msg);
 	PASS();
 }
 
@@ -112,6 +159,8 @@ void test_msg(void)
 	test_msg_free_audio();
 	test_msg_free_media();
 	test_msg_free_dongle_info();
+	test_msg_free_phone_info();
+	test_msg_free_paired_phones();
 	test_msg_free_album_cover();
 	test_msg_free_no_alloc();
 	test_msg_free_null();

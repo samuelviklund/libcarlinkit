@@ -745,28 +745,10 @@ int carlinkit_get_dongle_info(struct carlinkit_ctx *ctx,
 	if (!ctx || !info)
 		return CARLINKIT_ERR_INVALID_PARAM;
 
-	memset(info, 0, sizeof(*info));
-
-	pthread_mutex_lock(&ctx->state_lock);
-	info->firmware_version = ctx->dongle_firmware_version ?
-					 strdup(ctx->dongle_firmware_version) :
-					 NULL;
-	info->bt_address =
-		ctx->dongle_bt_address ? strdup(ctx->dongle_bt_address) : NULL;
-	info->bt_name =
-		ctx->dongle_bt_name ? strdup(ctx->dongle_bt_name) : NULL;
-	info->wifi_name =
-		ctx->dongle_wifi_name ? strdup(ctx->dongle_wifi_name) : NULL;
-
-	if ((ctx->dongle_firmware_version && !info->firmware_version) ||
-	    (ctx->dongle_bt_address && !info->bt_address) ||
-	    (ctx->dongle_bt_name && !info->bt_name) ||
-	    (ctx->dongle_wifi_name && !info->wifi_name)) {
-		pthread_mutex_unlock(&ctx->state_lock);
+	if (!carlinkit_info_dongle_snapshot(ctx, info)) {
 		carlinkit_dongle_info_free(info);
 		return CARLINKIT_ERR_NOMEM;
 	}
-	pthread_mutex_unlock(&ctx->state_lock);
 
 	return CARLINKIT_OK;
 }
@@ -783,6 +765,9 @@ void carlinkit_dongle_info_free(struct carlinkit_dongle_info *info)
 	free((void *)info->bt_address);
 	free((void *)info->bt_name);
 	free((void *)info->wifi_name);
+	free((void *)info->box_type);
+	free((void *)info->product_type);
+	free((void *)info->hw_version);
 	memset(info, 0, sizeof(*info));
 }
 
@@ -1287,10 +1272,18 @@ void carlinkit_msg_free(struct carlinkit_msg *msg)
 		free((void *)msg->media.app_name);
 		break;
 	case CARLINKIT_MSG_DONGLE_INFO:
-		free((void *)msg->dongle_info.firmware_version);
-		free((void *)msg->dongle_info.bt_address);
-		free((void *)msg->dongle_info.bt_name);
-		free((void *)msg->dongle_info.wifi_name);
+		carlinkit_dongle_info_free(&msg->dongle_info);
+		break;
+	case CARLINKIT_MSG_PHONE_INFO:
+		free((void *)msg->phone_info.link_type);
+		free((void *)msg->phone_info.model);
+		free((void *)msg->phone_info.os_version);
+		free((void *)msg->phone_info.bt_address);
+		free((void *)msg->phone_info.bt_name);
+		break;
+	case CARLINKIT_MSG_PAIRED_PHONES:
+		carlinkit_info_paired_free(msg->paired_phones.phones,
+					   msg->paired_phones.count);
 		break;
 	case CARLINKIT_MSG_ALBUM_COVER:
 		free(msg->album_cover.data);
