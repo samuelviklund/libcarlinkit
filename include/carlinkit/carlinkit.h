@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 19
-#define CARLINKIT_VERSION_PATCH 1
+#define CARLINKIT_VERSION_PATCH 2
 
 /*
  * Error codes
@@ -614,6 +614,10 @@ CARLINKIT_API void carlinkit_ctx_free(struct carlinkit_ctx *ctx);
  * before on_disconnect is called.  Call carlinkit_connect() to reconnect,
  * unless carlinkit_start() is still running: it retries by itself, and its
  * return value tells the outcome.
+ *
+ * carlinkit_connect() leaves a dongle that was just closed alone for a second
+ * before it resets it, as a reset that comes sooner does not make the tested
+ * dongle announce its phone again.
  */
 CARLINKIT_API int carlinkit_connect(struct carlinkit_ctx *ctx);
 CARLINKIT_API int carlinkit_disconnect(struct carlinkit_ctx *ctx);

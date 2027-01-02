@@ -341,6 +341,14 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   `carlinkit_start()` resets the dongle and starts again, `phone_retries` times.
   A wireless attempt in progress (0x23 or 0x24 without 0x25) extends the wait
   by up to 30 s, because a reset then makes the phone report a failure.
+- **A reset right after a close.** A reset that comes within a second of the
+  host closing the dongle after a session does not restart it: it stays on
+  the bus, is open again 0.9 s later and never announces the phone, 0 times
+  out of 12, also when the host then waits 30 s. In most sessions started
+  that way one write of the start sequence timed out. A reset one second or
+  more after the close makes the dongle leave the bus and return 3 to 11 s
+  later, and the phone is announced 4 s after that, 17 times out of 17 with
+  waits of 1 to 10 s. `carlinkit_connect()` therefore waits out that second.
 - **Starting again without a reset.** After `carlinkit_stop()` and a second
   `carlinkit_start()` the dongle answered the start sequence as the first
   time, with its names, the list of phones, the firmware version and its

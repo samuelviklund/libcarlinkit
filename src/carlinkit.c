@@ -1103,8 +1103,6 @@ static int restart_streaming(struct carlinkit_ctx *ctx)
 	int ret;
 
 	close_connection(ctx);
-	if (!sleep_cancellable(ctx, 1000)) /* 1 second settle time */
-		return CARLINKIT_ERR_INTERRUPTED;
 
 	ret = carlinkit_usb_open(&ctx->usb, ctx->config.timeouts.connect_ms,
 				 &ctx->cancel);

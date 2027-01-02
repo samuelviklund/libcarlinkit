@@ -71,6 +71,8 @@ static atomic_bool halted;
 static atomic_int drop_ms; /* set until the next reset */
 static atomic_int gone_ms; /* set from the reset until the failed open */
 static _Atomic uint64_t gone_until;
+static _Atomic uint64_t closed_at; /* the last close, or 0 */
+static atomic_int reset_after_close_ms = -1;
 static atomic_int misuse;
 static atomic_int hotplug_count;
 static libusb_hotplug_callback_fn hotplug_fn;
@@ -288,6 +290,11 @@ void fake_usb_hotplug_event(bool arrived)
 int fake_usb_hotplug_dispatched(void)
 {
 	return atomic_load(&hotplug_dispatched);
+}
+
+int fake_usb_reset_after_close_ms(void)
+{
+	return atomic_load(&reset_after_close_ms);
 }
 
 void fake_usb_hold_reset(bool hold)
@@ -547,10 +554,15 @@ void libusb_close(libusb_device_handle *handle)
 	if (!atomic_exchange(&handle->open, false) ||
 	    atomic_load(&handle->in_use) > 0)
 		atomic_fetch_add(&misuse, 1);
+	atomic_store(&closed_at, carlinkit_get_time_ms());
 }
 
 int libusb_reset_device(libusb_device_handle *handle)
 {
+	uint64_t closed = atomic_load(&closed_at);
+
+	atomic_store(&reset_after_close_ms,
+		     closed ? (int)(carlinkit_get_time_ms() - closed) : -1);
 	atomic_store(&in_reset, true);
 	while (atomic_load(&hold_reset))
 		usleep(1000);

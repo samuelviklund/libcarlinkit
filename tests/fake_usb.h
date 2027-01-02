@@ -91,6 +91,10 @@ int fake_usb_hotplug_dispatched(void);
  * was unplugged, as arrived. */
 void fake_usb_hold_reset(bool hold);
 
+/* How long after the close before it the last reset came, or -1 if no handle
+ * had been closed */
+int fake_usb_reset_after_close_ms(void);
+
 /* Whether a reset is in progress */
 bool fake_usb_in_reset(void);
 

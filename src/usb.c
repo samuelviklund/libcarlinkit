@@ -136,6 +136,13 @@ static libusb_device *find_device(void)
  * Retry interval when waiting for device to appear (milliseconds)
  */
 #define FIND_RETRY_INTERVAL_MS 100
+#define CLOSE_SETTLE_STEP_MS   10
+
+/*
+ * When a dongle was last closed, or 0.  Kept for the process and not for the
+ * dongle, so with two dongles the close of one may delay the other's reset.
+ */
+static _Atomic uint64_t g_closed_ms;
 
 /*
  * Reset the device behind handle, which is closed, and open it again.
@@ -281,11 +288,21 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
 {
 	libusb_device *dev;
 	libusb_device_handle *handle;
+	uint64_t closed_ms;
 	int elapsed_ms = 0;
 	int ret;
 
 	if (!g_usb_ctx)
 		return CARLINKIT_ERR_NOT_CONNECTED;
+
+	/* Too soon after a close, the reset would not restart the dongle */
+	closed_ms = atomic_load(&g_closed_ms);
+	while (closed_ms > 0 && carlinkit_get_time_ms() - closed_ms <
+					CARLINKIT_CLOSE_SETTLE_MS) {
+		if (atomic_load(cancel) > 0)
+			return CARLINKIT_ERR_INTERRUPTED;
+		usleep(CLOSE_SETTLE_STEP_MS * 1000);
+	}
 
 	/* Find device, retrying until timeout */
 	dev = find_device();
@@ -356,6 +373,7 @@ void carlinkit_usb_close(struct carlinkit_usb *usb)
 		libusb_release_interface(handle, interface);
 
 	libusb_close(handle);
+	atomic_store(&g_closed_ms, carlinkit_get_time_ms());
 
 	log_info("USB device closed");
 }

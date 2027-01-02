@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.19.2
+
+### Bug Fixes
+
+- `carlinkit_connect()` leaves a dongle that this process closed less than a second ago alone for the rest of that second before it resets it. A reset that came sooner did not restart the tested dongle, which then did not announce its phone: after `carlinkit_disconnect()` and `carlinkit_connect()`, `carlinkit_start()` waited in vain and reset the dongle once more, 17 to 24 seconds in all, and with `phone_retries` at 0 the phone did not come back at all
+
+### Documentation
+
+- `docs/protocol.md` tells what the tested dongle does with a reset right after a close, and the header says that `carlinkit_connect()` waits
+
+### Tests
+
+- A connect that follows a disconnect resets the dongle no sooner than the wait allows, which the fake USB measures
+
 ## 0.19.1
 
 ### Bug Fixes

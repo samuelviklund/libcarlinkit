@@ -800,6 +800,26 @@ static void test_dongle_info_forgotten(void)
 	PASS();
 }
 
+/*
+ * A reset right after a close does not restart the tested dongle, so a connect
+ * leaves it alone for a while first
+ */
+static void test_reset_waits_after_close(void)
+{
+	struct carlinkit_ctx *ctx;
+
+	TEST(reset_waits_after_close);
+	ctx = connect_ctx(0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_disconnect(ctx), CARLINKIT_OK);
+	ASSERT_EQ(carlinkit_connect(ctx), CARLINKIT_OK);
+	ASSERT_TRUE(fake_usb_reset_after_close_ms() >=
+		    CARLINKIT_CLOSE_SETTLE_MS);
+
+	free_ctx(ctx);
+	PASS();
+}
+
 /* A dongle that hangs stays on the bus: only the heartbeat notices */
 static void test_hung_dongle(void)
 {
@@ -1276,6 +1296,7 @@ void test_session(void)
 	test_partial_write();
 	test_partial_write_error();
 	test_dongle_info_forgotten();
+	test_reset_waits_after_close();
 	test_hung_dongle();
 	test_write_timeouts_in_a_row();
 	test_drop_after_reset();

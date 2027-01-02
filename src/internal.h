@@ -38,6 +38,16 @@
 #endif
 
 /*
+ * How long the dongle is left alone after it was closed, before it is reset.
+ * A reset that comes sooner does not restart the tested dongle: it stays on
+ * the bus and does not announce its phone again.  The tests build the library
+ * with a shorter wait.
+ */
+#ifndef CARLINKIT_CLOSE_SETTLE_MS
+#define CARLINKIT_CLOSE_SETTLE_MS 1000
+#endif
+
+/*
  * Configuration limits
  */
 #define CARLINKIT_MIN_WIDTH  320
