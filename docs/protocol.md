@@ -201,7 +201,7 @@ not been tried.
 | Type | Meaning | What the library does | Known |
 | --- | --- | --- | --- |
 | 0x01 | the dongle's Open: the seven u32 the library sent, back unchanged | logs it | hw |
-| 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as a phone of no supported kind, and ends the wait for a phone all the same. What follows the u32 is ignored: node-CarPlay reads a second u32 it calls `wifi` | hw for 3 |
+| 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as `CARLINKIT_PHONE_OTHER`, and ends the wait for a phone all the same. What follows the u32 is ignored: node-CarPlay reads a second u32 it calls `wifi` | hw for 3 |
 | 0x03 | phase, a u32: 8 arrived once CarPlay was up | logs it | hw |
 | 0x04 | the phone is gone | `on_phone` with none; forgets what 0x19 said about the phone | hw |
 | 0x06 | video | `on_video`, see below | hw |

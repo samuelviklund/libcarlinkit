@@ -277,6 +277,8 @@ static bool scan_recording(const char *path)
 			else if (payload_u32(&msg, 0) ==
 				 CARLINKIT_PHONE_WIRE_AA)
 				recorded_phone = CARLINKIT_PHONE_ANDROID_AUTO;
+			else
+				recorded_phone = CARLINKIT_PHONE_OTHER;
 		}
 		free(msg.payload);
 	}

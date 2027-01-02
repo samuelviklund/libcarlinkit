@@ -310,12 +310,14 @@ static void on_audio_volume(struct carlinkit_ctx *ctx,
 static void on_phone(struct carlinkit_ctx *ctx, enum carlinkit_phone_type type,
 		     void *user)
 {
-	const char *type_names[] = { "None", "CarPlay", "Android Auto" };
+	static const char *const type_names[] = { "None", "CarPlay",
+						  "Android Auto", "Other" };
+	size_t count = sizeof(type_names) / sizeof(type_names[0]);
 
 	(void)ctx;
 	(void)user;
 
-	printf("Phone: %s\n", type_names[type]);
+	printf("Phone: %s\n", (size_t)type < count ? type_names[type] : "?");
 }
 
 static void on_disconnect(struct carlinkit_ctx *ctx,

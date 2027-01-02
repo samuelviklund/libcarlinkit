@@ -608,7 +608,7 @@ static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
 		log_info("phone connected: Android Auto");
 		break;
 	default:
-		type = CARLINKIT_PHONE_NONE;
+		type = CARLINKIT_PHONE_OTHER;
 		log_warn("unsupported phone type: %u", phone_type_raw);
 		break;
 	}

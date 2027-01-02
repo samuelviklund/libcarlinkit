@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.19.0
+
+Check how `enum carlinkit_phone_type` is used before moving to this version: it has a value more, and code that takes one for an index into an array of three reads past its end.
+
+### Features
+
+- A phone in a mode the library does not know, such as screen mirroring or HiCar, is reported as `CARLINKIT_PHONE_OTHER` by `on_phone`, `CARLINKIT_MSG_PHONE` and `carlinkit_get_phone_type()`. It was reported as `CARLINKIT_PHONE_NONE`, which is also what a phone that left looks like. The values that were there are unchanged. No such phone has been tried, so whether video and audio arrive from one is not known
+
+### Other Changes
+
+- The examples `carlinkit_dump`, `carlinkit_simple` and `carlinkit_player` print the kind of phone without reading past their table of names
+
+### Tests
+
+- Each of the modes the library does not know, and two values no dongle is known to send, arrive as `CARLINKIT_PHONE_OTHER` and are told apart from the phone leaving. The replay test expects the same of a recording
+
 ## 0.18.3
 
 ### Bug Fixes

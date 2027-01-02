@@ -189,7 +189,7 @@ static void test_start_unsupported_phone(void)
 
 	ASSERT_EQ(start_result, CARLINKIT_OK);
 	ASSERT_EQ(fake_usb_open_count(), opens);
-	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_NONE);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_OTHER);
 
 	free_ctx(ctx);
 	PASS();

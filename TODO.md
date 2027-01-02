@@ -132,9 +132,6 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       not, and registering while another thread connects loses the first
       report. Not seen to happen, and an unplug then shows as a connect
       that fails.
-- [ ] A phone of a kind that is not supported needs a type of its own,
-      see below. Adding one changes what `on_phone` reports, so it is for
-      a minor version.
 
 ### What the dongle says about itself and its phones
 
@@ -172,8 +169,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] Tests with the messages of the made-up recording: 0x02 does not
       clear a link type that came before it, and a 0x19 with an empty
       `DevList` does not empty the list that 0x12 gave.
-- [ ] A phone of a kind that is not supported is reported as
-      `CARLINKIT_PHONE_NONE`, which looks like a phone that left.
+- [x] A phone of a kind that is not supported was reported as
+      `CARLINKIT_PHONE_NONE`, which looks like a phone that left. It is
+      `CARLINKIT_PHONE_OTHER` now (0.19.0). No such phone has been tried.
 
 ---
 

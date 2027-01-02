@@ -224,7 +224,7 @@ struct carlinkit_ctx {
 	/* State */
 	enum carlinkit_state state;
 	enum carlinkit_phone_type phone_type;
-	bool phone_plugged;    /* also set for unsupported phone types */
+	bool phone_plugged; /* whatever the type, CARLINKIT_PHONE_OTHER too */
 	bool phone_connecting; /* a wireless connection attempt is open */
 	pthread_mutex_t state_lock;
 	/*

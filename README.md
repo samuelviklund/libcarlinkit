@@ -207,6 +207,12 @@ is connecting over wireless, which extends each wait by up to 30 seconds. Set
 wait only once; a phone that connects later is still reported through
 `on_phone`.
 
+`on_phone` gives the kind of phone: `CARLINKIT_PHONE_CARPLAY`,
+`CARLINKIT_PHONE_ANDROID_AUTO`, or `CARLINKIT_PHONE_OTHER` for a phone in a
+mode the library does not know, such as screen mirroring, which has not been
+tried. `CARLINKIT_PHONE_NONE` means that the phone left. Check the value
+before using it as an index: more kinds may be added.
+
 ### Configuration
 
 ```c

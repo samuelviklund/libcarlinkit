@@ -1624,6 +1624,43 @@ static void test_reset_stats_drops(void)
 	PASS();
 }
 
+/* A phone in a mode the library does not know is a phone all the same */
+static void test_dispatch_phone_other(void)
+{
+	static const uint32_t wire[] = { CARLINKIT_PHONE_WIRE_ANDROID_MIRROR,
+					 CARLINKIT_PHONE_WIRE_IPHONE_MIRROR,
+					 CARLINKIT_PHONE_WIRE_HICAR, 0, 99 };
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_msg msg;
+	uint32_t value;
+	size_t i;
+
+	TEST(dispatch_phone_other);
+	ASSERT_NOT_NULL(ctx);
+
+	for (i = 0; i < ARRAY_SIZE(wire); i++) {
+		value = htole32(wire[i]);
+		dispatch_bytes(ctx, CARLINKIT_WIRE_PLUGGED,
+			       (const char *)&value, sizeof(value));
+		ASSERT_TRUE(ctx->phone_plugged);
+		ASSERT_EQ(ctx->phone_type, CARLINKIT_PHONE_OTHER);
+		ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0),
+			  CARLINKIT_OK);
+		ASSERT_EQ(msg.type, CARLINKIT_MSG_PHONE);
+		ASSERT_EQ(msg.phone, CARLINKIT_PHONE_OTHER);
+
+		/* And one that leaves is told apart from it */
+		dispatch_bytes(ctx, CARLINKIT_WIRE_UNPLUGGED, "", 0);
+		ASSERT_TRUE(!ctx->phone_plugged);
+		ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0),
+			  CARLINKIT_OK);
+		ASSERT_EQ(msg.phone, CARLINKIT_PHONE_NONE);
+	}
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 /* What is kept reaches the queue, and the dongle's part the getter */
 static void test_info_queue(void)
 {
@@ -2136,6 +2173,7 @@ void test_process(void)
 	test_info_phone_replaced();
 	test_info_queue();
 	test_reset_stats_drops();
+	test_dispatch_phone_other();
 
 	/* Callback delivery */
 	test_callback_streams();

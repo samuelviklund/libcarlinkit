@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 18
-#define CARLINKIT_VERSION_PATCH 3
+#define CARLINKIT_VERSION_MINOR 19
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -161,11 +161,17 @@ enum carlinkit_state {
 
 /*
  * Phone type connected to dongle
+ *
+ * CARLINKIT_PHONE_OTHER is a phone that is there in a mode the library does
+ * not know, such as screen mirroring.  Whether video and audio arrive from
+ * one is not known.  More values may follow: do not take one for an index
+ * without checking it.
  */
 enum carlinkit_phone_type {
 	CARLINKIT_PHONE_NONE = 0,
 	CARLINKIT_PHONE_CARPLAY = 1,
 	CARLINKIT_PHONE_ANDROID_AUTO = 2,
+	CARLINKIT_PHONE_OTHER = 3,
 };
 
 /*
