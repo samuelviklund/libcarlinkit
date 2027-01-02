@@ -131,6 +131,19 @@ static char *member_string(const struct json_value *json, const char *key)
 	return json_member(json, key, &member) ? json_string(&member) : NULL;
 }
 
+/* As member_string(), with NULL for an empty string too */
+static char *member_text(const struct json_value *json, const char *key)
+{
+	char *value = member_string(json, key);
+
+	if (value && !*value) {
+		free(value);
+		value = NULL;
+	}
+
+	return value;
+}
+
 /*
  * Read DevList.  Returns the phones in it that have an address, or NULL if
  * there are none.
@@ -148,14 +161,12 @@ read_dev_list(const struct json_value *list, size_t *count)
 		return NULL;
 
 	while (*count < CARLINKIT_MAX_PAIRED && json_next(list, &dev)) {
-		address = member_string(&dev, "id");
-		if (!address || !*address) {
-			free(address);
+		address = member_text(&dev, "id");
+		if (!address)
 			continue;
-		}
 		paired[*count].bt_address = address;
-		paired[*count].name = member_string(&dev, "name");
-		paired[*count].type = member_string(&dev, "type");
+		paired[*count].name = member_text(&dev, "name");
+		paired[*count].type = member_text(&dev, "type");
 		(*count)++;
 	}
 
@@ -250,6 +261,29 @@ unsigned int carlinkit_info_settings(struct carlinkit_ctx *ctx,
 	return about;
 }
 
+/*
+ * This list has no types.  Give each phone the type that the list before
+ * had for its address, so that what is known of a phone does not depend on
+ * which kind of list came last.  Caller must hold state_lock.
+ */
+static void keep_types(const struct carlinkit_info *info,
+		       struct carlinkit_paired_phone *paired, size_t count)
+{
+	const struct carlinkit_paired_phone *old;
+	size_t i, j;
+
+	for (i = 0; i < count; i++) {
+		for (j = 0; j < info->paired_count; j++) {
+			old = &info->paired[j];
+			if (!old->type || strcasecmp(old->bt_address,
+						     paired[i].bt_address) != 0)
+				continue;
+			paired[i].type = strdup(old->type);
+			break;
+		}
+	}
+}
+
 static bool is_address(const uint8_t *text)
 {
 	size_t i;
@@ -265,7 +299,8 @@ static bool is_address(const uint8_t *text)
 /*
  * Process the list of paired phones (0x12): a line for each, the address
  * with the name right after it.  A line that does not start with an address
- * is left out, such as the zero byte after the last one.
+ * is left out, such as the zero byte after the last one.  The list takes
+ * the place of the one before, of which only the types are kept.
  */
 void carlinkit_info_paired(struct carlinkit_ctx *ctx, const uint8_t *data,
 			   size_t len)
@@ -306,6 +341,7 @@ void carlinkit_info_paired(struct carlinkit_ctx *ctx, const uint8_t *data,
 	}
 
 	pthread_mutex_lock(&ctx->state_lock);
+	keep_types(&ctx->info, paired, count);
 	set_paired(&ctx->info, paired, count);
 	pthread_mutex_unlock(&ctx->state_lock);
 

@@ -9,14 +9,15 @@ A C library for communicating with Carlinkit USB dongles. It receives the video 
 ## Features
 
 - USB communication with Carlinkit dongles via libusb-1.0
-- H.264 video stream reception with proper NAL unit parsing
+- H.264 video, passed on as the dongle sends it
 - PCM audio stream reception with channel separation (Media, Navigation, Siri, Phone)
 - Audio stream commands (start/stop events for media, nav, Siri, phone, alerts)
 - Volume changes requested by the dongle (lowering media during a navigation prompt)
 - Touch and multi-touch input (up to 10 points)
 - Hardware key events
 - Media information (now-playing)
-- Dongle information (firmware version, BT address, BT/WiFi names)
+- Dongle information (firmware version, BT address, BT/WiFi names, box and product type, hardware version, WiFi channel)
+- Phone information (link type, model, system version) and the list of paired phones
 - Hotplug detection
 - Automatic retry on failed dongle initialization
 - Both synchronous and asynchronous APIs
@@ -31,6 +32,7 @@ A C library for communicating with Carlinkit USB dongles. It receives the video 
 ## Requirements
 
 - Linux (run on Arch Linux and on a Raspberry Pi)
+- A C11 compiler, also for code that includes the header (it compiles as C++ too)
 - libusb-1.0
 - CMake 3.10+
 - pthread
@@ -117,7 +119,7 @@ grep -lE "ERROR|SUMMARY" fuzz-*.log; ls crash-* 2>/dev/null
 void on_video(struct carlinkit_ctx *ctx, const uint8_t *nal_data,
 	      size_t nal_len, uint8_t nal_type, void *user)
 {
-	/* Process H.264 NAL unit */
+	/* H.264 with start codes, as the dongle sent it; nal_type is 0 */
 }
 
 void on_audio(struct carlinkit_ctx *ctx,
@@ -199,7 +201,9 @@ calling them from a thread other than the UI thread.
 
 `carlinkit_start` waits `phone_ready_ms` for a phone. If none connects it resets
 the dongle and waits again, up to `phone_retries` times, so with the defaults it
-can block for about a minute when no phone is near. Set `phone_retries` to 0 to
+can block for about a minute when no phone is near, and longer while a phone
+is connecting over wireless, which extends each wait by up to 30 seconds. Set
+`phone_retries` to 0 to
 wait only once; a phone that connects later is still reported through
 `on_phone`.
 

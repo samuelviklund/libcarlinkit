@@ -83,6 +83,15 @@ int fake_usb_handle_misuse(void);
 /* Report the device as arrived or left to the thread that handles events */
 void fake_usb_hotplug_event(bool arrived);
 
+/* Number of such events the library has been handed and has returned from */
+int fake_usb_hotplug_dispatched(void);
+
+/* Keep the device in its reset for as long as this is set */
+void fake_usb_hold_reset(bool hold);
+
+/* Whether a reset is in progress */
+bool fake_usb_in_reset(void);
+
 /* Number of hotplug callbacks currently registered */
 int fake_usb_hotplug_count(void);
 

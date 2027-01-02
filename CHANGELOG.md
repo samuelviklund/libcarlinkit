@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.18.3
+
+### Bug Fixes
+
+- A paired phone keeps its type when the dongle sends its list without types (0x12) after one with them. The later list took the place of the earlier one whole, so what `on_paired_phones` said of a phone depended on which kind of list came last
+- A name or a type that is empty in the dongle's list of phones is reported as NULL, as the header says, and not as an empty string
+
+### Documentation
+
+- The header says what was left unsaid: the video is passed on as the dongle sends it and `nal_type` is always 0, `CARLINKIT_DISCONNECT_USER` and `CARLINKIT_DISCONNECT_PROTOCOL` are reserved and never reported, and every context must be freed before `carlinkit_exit()`
+- `carlinkit_start()` can block for longer than a minute while a phone is connecting over wireless, which the header and the README now say
+- The README's feature list no longer claims that NAL units are parsed, lists the phone information and the paired phones, and names C11 as a requirement
+
+### Tests
+
+- `hotplug_during_connect` no longer depends on sleeps. It holds the fake device in its reset, reports the two events and waits until the library has been handed each. Before, the connect could finish ahead of the second event, which was then rightly reported just after the test had looked, and the test failed once in CI
+- A test for the types and the empty strings in the list of phones
+
 ## 0.18.2
 
 ### Bug Fixes

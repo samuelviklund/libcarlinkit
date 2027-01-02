@@ -147,6 +147,35 @@ static void *connect_thread(void *arg)
 	return carlinkit_connect(arg) == CARLINKIT_OK ? arg : NULL;
 }
 
+static bool wait_for_reset(void)
+{
+	int waited_ms;
+
+	for (waited_ms = 0; waited_ms < 2000; waited_ms += 1) {
+		if (fake_usb_in_reset())
+			return true;
+		usleep(1000);
+	}
+
+	return false;
+}
+
+/* Report an event and wait until the library has been handed it */
+static bool hotplug_event_handled(bool arrived)
+{
+	int before = fake_usb_hotplug_dispatched();
+	int waited_ms;
+
+	fake_usb_hotplug_event(arrived);
+	for (waited_ms = 0; waited_ms < 2000; waited_ms += 1) {
+		if (fake_usb_hotplug_dispatched() > before)
+			return true;
+		usleep(1000);
+	}
+
+	return false;
+}
+
 /*
  * The reset during connect is hidden, but an unplug right after it is not
  */
@@ -156,6 +185,7 @@ static void test_hotplug_during_connect(void)
 	struct carlinkit_ctx *ctx;
 	pthread_t thread;
 	void *connected;
+	bool in_reset, left, arrived;
 
 	TEST(hotplug_during_connect);
 	atomic_store(&hotplug_calls, 0);
@@ -166,12 +196,17 @@ static void test_hotplug_during_connect(void)
 	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug, NULL), CARLINKIT_OK);
 	ASSERT_TRUE(wait_hotplug_calls(1));
 
+	/* The device stays in its reset until both events have been handled */
+	fake_usb_hold_reset(true);
 	pthread_create(&thread, NULL, connect_thread, ctx);
-	usleep(200000);
-	fake_usb_hotplug_event(false);
-	usleep(100000);
-	fake_usb_hotplug_event(true);
+	in_reset = wait_for_reset();
+	left = in_reset && hotplug_event_handled(false);
+	arrived = left && hotplug_event_handled(true);
+	fake_usb_hold_reset(false);
 	pthread_join(thread, &connected);
+	ASSERT_TRUE(in_reset);
+	ASSERT_TRUE(left);
+	ASSERT_TRUE(arrived);
 	ASSERT_NOT_NULL(connected);
 	ASSERT_EQ(atomic_load(&hotplug_calls), 1);
 

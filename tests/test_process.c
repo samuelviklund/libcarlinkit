@@ -1457,6 +1457,53 @@ static void test_info_paired_many(void)
 	PASS();
 }
 
+/* What is known of a phone does not depend on which list came last */
+static void test_info_paired_types(void)
+{
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_info *info;
+
+	TEST(info_paired_types);
+	ASSERT_NOT_NULL(ctx);
+	info = &ctx->info;
+
+	/* An empty name or type is none */
+	dispatch_text(ctx, CARLINKIT_WIRE_BOX_SETTINGS,
+		      "{\"DevList\":[{\"id\":\"00:11:22:33:44:aa\","
+		      "\"type\":\"CarPlay\",\"name\":\"\"},"
+		      "{\"id\":\"66:77:88:99:AA:BB\",\"type\":\"\","
+		      "\"name\":\"Other\"}]}");
+	ASSERT_EQ(info->paired_count, 2);
+	ASSERT_NULL(info->paired[0].name);
+	ASSERT_NOT_NULL(info->paired[0].type);
+	ASSERT_NULL(info->paired[1].type);
+	ASSERT_NOT_NULL(info->paired[1].name);
+
+	/* A list without types keeps them by address, however it is written */
+	dispatch_text(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST,
+		      "CC:DD:EE:FF:00:11New\n"
+		      "66:77:88:99:AA:BBOther\n"
+		      "00:11:22:33:44:AAPhone\n");
+	ASSERT_EQ(info->paired_count, 3);
+	ASSERT_NULL(info->paired[0].type);
+	ASSERT_NULL(info->paired[1].type);
+	ASSERT_NOT_NULL(info->paired[2].type);
+	ASSERT_STR_EQ(info->paired[2].type, "CarPlay");
+	ASSERT_NOT_NULL(info->paired[2].name);
+	ASSERT_STR_EQ(info->paired[2].name, "Phone");
+
+	/* A phone that left the list takes its type with it */
+	dispatch_text(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST,
+		      "66:77:88:99:AA:BBOther\n");
+	dispatch_text(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST,
+		      "00:11:22:33:44:AAPhone\n");
+	ASSERT_EQ(info->paired_count, 1);
+	ASSERT_NULL(info->paired[0].type);
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 static void test_info_phone(void)
 {
 	static const uint32_t carplay = CARLINKIT_PHONE_WIRE_CARPLAY;
@@ -1631,13 +1678,14 @@ static void test_info_queue(void)
 	ASSERT_NULL(msg.phone_info.link_type);
 	ASSERT_EQ(ctx->msg_queue.count, 0);
 
-	/* A list from 0x12 has no types */
+	/* A list from 0x12 has no types: the one that is known is kept */
 	dispatch_text(ctx, CARLINKIT_WIRE_BT_PAIRED_LIST,
 		      "00:11:22:33:44:55Phone\n");
 	ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0), CARLINKIT_OK);
 	ASSERT_EQ(msg.type, CARLINKIT_MSG_PAIRED_PHONES);
 	ASSERT_EQ(msg.paired_phones.count, 1);
-	ASSERT_NULL(msg.paired_phones.phones[0].type);
+	ASSERT_NOT_NULL(msg.paired_phones.phones[0].type);
+	ASSERT_STR_EQ(msg.paired_phones.phones[0].type, "CarPlay");
 	carlinkit_msg_free(&msg);
 
 	/* A message with nothing the library keeps tells nothing */
@@ -2083,6 +2131,7 @@ void test_process(void)
 	test_info_dongle();
 	test_info_paired_list();
 	test_info_paired_many();
+	test_info_paired_types();
 	test_info_phone();
 	test_info_phone_replaced();
 	test_info_queue();

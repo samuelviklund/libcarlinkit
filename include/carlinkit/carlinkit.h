@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 18
-#define CARLINKIT_VERSION_PATCH 2
+#define CARLINKIT_VERSION_PATCH 3
 
 /*
  * Error codes
@@ -60,6 +60,11 @@ enum carlinkit_error {
 
 /*
  * Disconnect reason codes
+ *
+ * CARLINKIT_DISCONNECT_USER and CARLINKIT_DISCONNECT_PROTOCOL are reserved:
+ * the library reports neither.  A disconnect the application asked for is not
+ * reported at all, and one caused by what the dongle sent is reported as
+ * CARLINKIT_DISCONNECT_USB_ERROR.
  */
 enum carlinkit_disconnect_reason {
 	CARLINKIT_DISCONNECT_USER = 0,
@@ -336,6 +341,11 @@ struct carlinkit_stats {
  */
 struct carlinkit_ctx;
 
+/*
+ * Video is H.264 with start codes, passed on as the dongle sent it: one
+ * message of the dongle, which may hold several NAL units.  The library does
+ * not look into it, and nal_type is reserved and always 0.
+ */
 typedef void (*carlinkit_video_cb)(struct carlinkit_ctx *ctx,
 				   const uint8_t *nal_data, size_t nal_len,
 				   uint8_t nal_type, void *user);
@@ -498,6 +508,10 @@ struct carlinkit_msg {
 
 /*
  * Library initialization/cleanup
+ *
+ * Free every context with carlinkit_ctx_free() before carlinkit_exit(): a
+ * context that is still connected would close its device after the USB
+ * library it belongs to has been shut down.
  */
 CARLINKIT_API int carlinkit_init(void);
 CARLINKIT_API void carlinkit_exit(void);
@@ -612,7 +626,9 @@ carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
  *
  * carlinkit_start() waits up to timeouts.phone_ready_ms for a phone.  If none
  * connects it resets the dongle and waits again, up to phone_retries times, so
- * with the defaults it can block for about a minute.  It returns CARLINKIT_OK
+ * with the defaults it can block for about a minute, and longer with a phone
+ * on wireless: while one is connecting, each wait is extended by up to 30
+ * seconds, so that the attempt is not cut off.  It returns CARLINKIT_OK
  * when a phone connects, and also when none did but the dongle is streaming:
  * a phone that connects later is still reported through on_phone.
  *
