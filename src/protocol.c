@@ -354,7 +354,7 @@ static int send_oem_icon(struct carlinkit_ctx *ctx)
 }
 
 /*
- * Send box settings (JSON format) - required for touch to work
+ * Send box settings (JSON format)
  */
 static int send_box_settings(struct carlinkit_ctx *ctx)
 {

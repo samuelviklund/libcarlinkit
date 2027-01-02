@@ -57,7 +57,8 @@ zero. All integers are little-endian.
 | 12 | 4 | type with every bit inverted |
 
 The library accepts 0x55BB55BB as magic too, which other hosts use for
-encrypted messages, but it does not decrypt. A header with another magic, a
+encrypted messages, but it does not decrypt: it leaves such a message out,
+counts it as a protocol error and reads on. A header with another magic, a
 type that does not match its inverse or a length over 16 MiB is not a header,
 and the reader looks for the next magic byte by byte. It gives up the
 connection after skipping more than 1 MiB.
@@ -201,7 +202,7 @@ not been tried.
 | Type | Meaning | What the library does | Known |
 | --- | --- | --- | --- |
 | 0x01 | the dongle's Open: the seven u32 the library sent, back unchanged | logs it | hw |
-| 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as `CARLINKIT_PHONE_OTHER`, and ends the wait for a phone all the same. What follows the u32 is ignored: node-CarPlay reads a second u32 it calls `wifi` | hw for 3 |
+| 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as `CARLINKIT_PHONE_OTHER`, and ends the wait for a phone all the same. What follows the u32 is ignored: node-CarPlay reads a second u32 it calls `wifi`. Other hosts list 1 and 4 for screen mirroring, 6 for HiCar and 7 for ICCOA, none of which was seen | hw for 3 |
 | 0x03 | phase, a u32: 8 arrived once CarPlay was up | logs it | hw |
 | 0x04 | the phone is gone | `on_phone` with none; forgets what 0x19 said about the phone | hw |
 | 0x06 | video | `on_video`, see below | hw |
@@ -328,6 +329,22 @@ Received:
 | 1005, 1006 | found none, could not connect | host |
 | 1007, 1008 | Bluetooth connected, disconnected | hw |
 | 1009, 1010 | WiFi connected, disconnected | hw |
+
+Known from other hosts, and neither sent nor read by the library:
+
+| Value | Name |
+| --- | --- |
+| 1, 2 | start, stop recording from the microphone |
+| 15 | use the dongle's microphone |
+| 16, 17 | night mode on, off |
+| 22 | audio transfer on |
+| 24 | 2.4 GHz WiFi |
+| 500, 501 | ask for, give up the video focus |
+| 1001 | automatic connection |
+| 1011, 1012 | Bluetooth pairing, WiFi pairing |
+
+The message types 0x15, to close the dongle, and 0x18, a link for HiCar, are
+known the same way.
 
 The wireless steps come in no fixed order, 1009 is sometimes missing, and 1008
 is normal once WiFi has taken over. Rely on 0x02 for the phone.

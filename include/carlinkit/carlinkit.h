@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 19
-#define CARLINKIT_VERSION_PATCH 3
+#define CARLINKIT_VERSION_PATCH 4
 
 /*
  * Error codes
@@ -79,6 +79,10 @@ enum carlinkit_disconnect_reason {
  * which is also how hardware keys reach the phone.  The second is reported by
  * the dongle through on_command while a phone connects wirelessly; a dongle
  * may leave steps out.
+ *
+ * CARLINKIT_CMD_REJECT_PHONE also ends a call that is going on.  A dongle may
+ * drop one of CARLINKIT_CMD_HOME to CARLINKIT_CMD_PREV that repeats the one
+ * before it within 200 ms.
  */
 enum carlinkit_command {
 	CARLINKIT_CMD_SIRI = 5,
@@ -163,7 +167,7 @@ enum carlinkit_state {
  * Phone type connected to dongle
  *
  * CARLINKIT_PHONE_OTHER is a phone that is there in a mode the library does
- * not know, such as screen mirroring.  Whether video and audio arrive from
+ * not know, such as HiCar, ICCOA or screen mirroring.  Whether video and audio arrive from
  * one is not known.  More values may follow: do not take one for an index
  * without checking it.
  */

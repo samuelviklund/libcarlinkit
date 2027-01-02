@@ -1030,6 +1030,7 @@ void *carlinkit_reader_thread(void *arg)
 	uint32_t msg_len;
 	int consecutive_errors = 0;
 	size_t skipped = 0; /* bytes skipped since sync was lost */
+	bool encrypted_seen = false;
 	int ret;
 
 	g_current_ctx = ctx;
@@ -1154,6 +1155,19 @@ void *carlinkit_reader_thread(void *arg)
 				carlinkit_stats_usb_read_error(&ctx->stats);
 				continue;
 			}
+		}
+
+		/* Read as it is, the payload would be taken for something
+		 * else */
+		if (msg_len > 0 &&
+		    carlinkit_get_magic(&hdr) == CARLINKIT_MAGIC_ENCRYPTED) {
+			if (!encrypted_seen)
+				log_warn("encrypted message of type 0x%02X "
+					 "left out: the library cannot decrypt",
+					 carlinkit_get_type(&hdr));
+			encrypted_seen = true;
+			carlinkit_stats_protocol_error(&ctx->stats);
+			continue;
 		}
 
 		carlinkit_trace(ctx, false, carlinkit_get_type(&hdr), payload,

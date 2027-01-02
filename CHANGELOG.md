@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.19.4
+
+### Bug Fixes
+
+- A message that is marked as encrypted is left out and counted in `protocol_errors`, with one warning in the log. The library cannot decrypt, and read such a payload as it was, so it would have been taken for video, audio or whatever its type said. The tested dongle was not seen to send one
+
+### Documentation
+
+- The header says that `CARLINKIT_CMD_REJECT_PHONE` also ends a call, that a dongle may drop a media command repeated within 200 ms, and names HiCar and ICCOA among the phones reported as `CARLINKIT_PHONE_OTHER`
+- `docs/protocol.md` lists the command values and message types that are known from other hosts and that the library does not use, and the kinds of phone other hosts list
+
+### Other Changes
+
+- Sixteen constants for message types and commands that nothing used are gone from `src/protocol.h`, and the comment that the settings were needed for touch to work, which nothing shows
+
+### Tests
+
+- A message marked as encrypted between two others is left out, and the two arrive
+
 ## 0.19.3
 
 ### Other Changes

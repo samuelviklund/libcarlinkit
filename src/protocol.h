@@ -92,24 +92,21 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 /*
  * Message types (from node-carplay common.ts)
  */
-#define CARLINKIT_WIRE_OPEN		 0x01
-#define CARLINKIT_WIRE_PLUGGED		 0x02
-#define CARLINKIT_WIRE_PHASE		 0x03
-#define CARLINKIT_WIRE_UNPLUGGED	 0x04
-#define CARLINKIT_WIRE_TOUCH		 0x05
-#define CARLINKIT_WIRE_VIDEO		 0x06
-#define CARLINKIT_WIRE_AUDIO		 0x07
-#define CARLINKIT_WIRE_COMMAND		 0x08
-#define CARLINKIT_WIRE_BT_ADDR		 0x0A
-#define CARLINKIT_WIRE_BT_DEVICE_NAME	 0x0D
-#define CARLINKIT_WIRE_WIFI_DEVICE_NAME	 0x0E
-#define CARLINKIT_WIRE_DISCONNECT_PHONE	 0x0F
-#define CARLINKIT_WIRE_BT_PAIRED_LIST	 0x12
-#define CARLINKIT_WIRE_MANUFACTURER_INFO 0x14
-#define CARLINKIT_WIRE_CLOSE_DONGLE	 0x15
-#define CARLINKIT_WIRE_MULTITOUCH	 0x17
-#define CARLINKIT_WIRE_HICAR_LINK	 0x18
-#define CARLINKIT_WIRE_BOX_SETTINGS	 0x19
+#define CARLINKIT_WIRE_OPEN		0x01
+#define CARLINKIT_WIRE_PLUGGED		0x02
+#define CARLINKIT_WIRE_PHASE		0x03
+#define CARLINKIT_WIRE_UNPLUGGED	0x04
+#define CARLINKIT_WIRE_TOUCH		0x05
+#define CARLINKIT_WIRE_VIDEO		0x06
+#define CARLINKIT_WIRE_AUDIO		0x07
+#define CARLINKIT_WIRE_COMMAND		0x08
+#define CARLINKIT_WIRE_BT_ADDR		0x0A
+#define CARLINKIT_WIRE_BT_DEVICE_NAME	0x0D
+#define CARLINKIT_WIRE_WIFI_DEVICE_NAME 0x0E
+#define CARLINKIT_WIRE_DISCONNECT_PHONE 0x0F
+#define CARLINKIT_WIRE_BT_PAIRED_LIST	0x12
+#define CARLINKIT_WIRE_MULTITOUCH	0x17
+#define CARLINKIT_WIRE_BOX_SETTINGS	0x19
 /* Wireless: the payload of the first two is the phone's Bluetooth address */
 #define CARLINKIT_WIRE_BT_CONNECTING	0x23
 #define CARLINKIT_WIRE_BT_LINKED	0x24
@@ -120,27 +117,14 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_WIRE_SOFTWARE_VERSION 0xCC
 
 /*
- * Command values (from node-carplay CommandMapping), except those that are
- * public in enum carlinkit_command
+ * Command values the library sends or reads itself.  Those for the application
+ * are in enum carlinkit_command, and docs/protocol.md lists more.
  */
-#define CARLINKIT_CMD_INVALID		  0
-#define CARLINKIT_CMD_START_RECORD_AUDIO  1
-#define CARLINKIT_CMD_STOP_RECORD_AUDIO	  2
-#define CARLINKIT_CMD_REQUEST_HOST_UI	  3
-#define CARLINKIT_CMD_BOX_MIC		  15
-#define CARLINKIT_CMD_ENABLE_NIGHT_MODE	  16
-#define CARLINKIT_CMD_DISABLE_NIGHT_MODE  17
-#define CARLINKIT_CMD_AUDIO_TRANSFER_ON	  22
-#define CARLINKIT_CMD_AUDIO_TRANSFER_OFF  23
-#define CARLINKIT_CMD_WIFI_24G		  24
-#define CARLINKIT_CMD_WIFI_5G		  25
-#define CARLINKIT_CMD_REQUEST_VIDEO_FOCUS 500
-#define CARLINKIT_CMD_RELEASE_VIDEO_FOCUS 501
-#define CARLINKIT_CMD_WIFI_ENABLE	  1000
-#define CARLINKIT_CMD_AUTO_CONNECT_ENABLE 1001
-#define CARLINKIT_CMD_WIFI_CONNECT	  1002
-#define CARLINKIT_CMD_BT_PAIR_START	  1011
-#define CARLINKIT_CMD_WIFI_PAIR		  1012
+#define CARLINKIT_CMD_REQUEST_HOST_UI	 3
+#define CARLINKIT_CMD_AUDIO_TRANSFER_OFF 23
+#define CARLINKIT_CMD_WIFI_5G		 25
+#define CARLINKIT_CMD_WIFI_ENABLE	 1000
+#define CARLINKIT_CMD_WIFI_CONNECT	 1002
 
 /*
  * Audio channel types (flags field of AUDIO message)
@@ -151,7 +135,8 @@ static inline void carlinkit_set_type(struct carlinkit_header *hdr,
 #define CARLINKIT_AUDIO_WIRE_PHONE 0x04
 
 /*
- * Phone type values (flags field of PHONE_TYPE message)
+ * Phone type values (first u32 of the PLUGGED message).  The mirror values and
+ * HiCar are from the lists of other hosts and were not seen from a dongle.
  */
 #define CARLINKIT_PHONE_WIRE_ANDROID_MIRROR 0x01
 #define CARLINKIT_PHONE_WIRE_CARPLAY	    0x03

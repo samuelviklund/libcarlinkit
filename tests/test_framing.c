@@ -285,6 +285,39 @@ static void test_resync_garbage(void)
 	PASS();
 }
 
+/*
+ * A message marked as encrypted cannot be read: it is left out, and the ones
+ * around it arrive
+ */
+static void test_encrypted_left_out(void)
+{
+	struct carlinkit_stats stats;
+	struct carlinkit_header hdr;
+	struct carlinkit_ctx *ctx;
+
+	TEST(encrypted_message_left_out);
+	ctx = start_session();
+	ASSERT_NOT_NULL(ctx);
+
+	queue_frame(1, 3000, 0);
+	build_frame(9, 3000);
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC_ENCRYPTED);
+	memcpy(message, &hdr.magic, sizeof(hdr.magic));
+	fake_usb_queue_read(message, HDR_SIZE, 0);
+	fake_usb_queue_read(message + HDR_SIZE, 3000, 0);
+	queue_frame(2, 3000, 0);
+
+	ASSERT_EQ(wait_frames(2), 2);
+	ASSERT_EQ(frames[0], 1);
+	ASSERT_EQ(frames[1], 2);
+	ASSERT_EQ(atomic_load(&disconnects), 0);
+	carlinkit_get_stats(ctx, &stats);
+	ASSERT_EQ(stats.protocol_errors, 1);
+
+	end_session(ctx);
+	PASS();
+}
+
 static void test_resync_split_magic(void)
 {
 	uint8_t junk[102];
@@ -367,6 +400,7 @@ void test_framing(void)
 	test_payload_packet_multiple();
 	test_payload_short_transfer();
 	test_resync_garbage();
+	test_encrypted_left_out();
 	test_resync_split_magic();
 	test_resync_oversized_length();
 	test_resync_gives_up();
