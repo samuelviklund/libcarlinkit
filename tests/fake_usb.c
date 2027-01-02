@@ -76,9 +76,15 @@ static atomic_int reset_after_close_ms = -1;
 static atomic_int misuse;
 static atomic_int hotplug_count;
 static libusb_hotplug_callback_fn hotplug_fn;
-static int hotplug_events[MAX_HOTPLUG_EVENTS]; /* not yet handed over */
+/* Events not yet handed over: the address of a device, negative if it left */
+static int hotplug_events[MAX_HOTPLUG_EVENTS];
 static size_t hotplug_event_count;
 static pthread_mutex_t hotplug_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_int address = 1;		/* changes when the device returns */
+static _Thread_local int event_address; /* of the event being handed over */
+static atomic_bool removed;
+static atomic_bool stay_on_bus;
+static atomic_bool one_event;
 static atomic_int hotplug_dispatched;
 static atomic_bool hold_reset;
 static atomic_bool in_reset;
@@ -282,9 +288,26 @@ void fake_usb_hotplug_event(bool arrived)
 	pthread_mutex_lock(&hotplug_lock);
 	if (hotplug_event_count < MAX_HOTPLUG_EVENTS)
 		hotplug_events[hotplug_event_count++] =
-			arrived ? LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED :
-				  LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT;
+			arrived ? atomic_fetch_add(&address, 1) + 1 :
+				  -atomic_load(&address);
 	pthread_mutex_unlock(&hotplug_lock);
+}
+
+void fake_usb_remove(bool remove)
+{
+	if (atomic_exchange(&removed, remove) != remove &&
+	    atomic_load(&hotplug_count) > 0)
+		fake_usb_hotplug_event(!remove);
+}
+
+void fake_usb_stay_on_bus(bool stay)
+{
+	atomic_store(&stay_on_bus, stay);
+}
+
+void fake_usb_hotplug_one_event(bool one)
+{
+	atomic_store(&one_event, one);
 }
 
 int fake_usb_hotplug_dispatched(void)
@@ -437,7 +460,7 @@ int libusb_hotplug_register_callback(libusb_context *ctx, int events, int flags,
 	hotplug_event_count = 0;
 	pthread_mutex_unlock(&hotplug_lock);
 	hotplug_fn = cb_fn;
-	if (flags & LIBUSB_HOTPLUG_ENUMERATE)
+	if ((flags & LIBUSB_HOTPLUG_ENUMERATE) && !atomic_load(&removed))
 		cb_fn(ctx, &device, LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED,
 		      user_data);
 	*handle = 1;
@@ -458,12 +481,21 @@ int libusb_handle_events_timeout_completed(libusb_context *ctx,
 
 	pthread_mutex_lock(&hotplug_lock);
 	count = hotplug_event_count;
+	if (count > 1 && atomic_load(&one_event))
+		count = 1;
 	memcpy(events, hotplug_events, count * sizeof(events[0]));
-	hotplug_event_count = 0;
+	hotplug_event_count -= count;
+	memmove(hotplug_events, hotplug_events + count,
+		hotplug_event_count * sizeof(events[0]));
 	pthread_mutex_unlock(&hotplug_lock);
 
 	for (i = 0; i < count; i++) {
-		hotplug_fn(ctx, &device, (libusb_hotplug_event)events[i], NULL);
+		event_address = abs(events[i]);
+		hotplug_fn(ctx, &device,
+			   events[i] > 0 ? LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED :
+					   LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
+			   NULL);
+		event_address = 0;
 		atomic_fetch_add(&hotplug_dispatched, 1);
 	}
 	if (count == 0)
@@ -472,12 +504,24 @@ int libusb_handle_events_timeout_completed(libusb_context *ctx,
 	return 0;
 }
 
+uint8_t libusb_get_bus_number(libusb_device *dev)
+{
+	return 1;
+}
+
+/* The address a device has, or had when the event being handed over came */
+uint8_t libusb_get_device_address(libusb_device *dev)
+{
+	return (uint8_t)(event_address ? event_address : atomic_load(&address));
+}
+
 ssize_t libusb_get_device_list(libusb_context *ctx, libusb_device ***list)
 {
 	*list = calloc(2, sizeof(**list));
 	if (!*list)
 		return LIBUSB_ERROR_NO_MEM;
-	if (carlinkit_get_time_ms() < atomic_load(&gone_until))
+	if (carlinkit_get_time_ms() < atomic_load(&gone_until) ||
+	    atomic_load(&removed))
 		return 0;
 	(*list)[0] = &device;
 	return 1;
@@ -568,11 +612,19 @@ int libusb_reset_device(libusb_device_handle *handle)
 		usleep(1000);
 	atomic_store(&in_reset, false);
 
-	/* The device leaves the bus, and returns unless it was unplugged */
-	if (atomic_load(&hotplug_count) > 0) {
-		fake_usb_hotplug_event(false);
-		if (!atomic_load(&unplugged))
+	/* Removed meanwhile, it does not return */
+	if (atomic_load(&removed))
+		return LIBUSB_ERROR_NOT_FOUND;
+
+	/* It leaves the bus and returns with a new address, unless told to
+	 * stay */
+	if (!atomic_load(&stay_on_bus)) {
+		if (atomic_load(&hotplug_count) > 0) {
+			fake_usb_hotplug_event(false);
 			fake_usb_hotplug_event(true);
+		} else {
+			atomic_fetch_add(&address, 1);
+		}
 	}
 
 	atomic_store(&gone_ms, atomic_exchange(&drop_ms, 0));

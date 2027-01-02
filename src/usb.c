@@ -335,9 +335,10 @@ int carlinkit_usb_open(struct carlinkit_usb *usb, int timeout_ms,
 
 	/* The reset makes the device leave the bus and return, which is not
 	 * for the application to know about */
-	atomic_fetch_add(&g_hotplug_suppress, 1);
+	carlinkit_hotplug_reset_begin(libusb_get_device(handle));
 	ret = reset_and_reopen(usb, handle, elapsed_ms, timeout_ms, cancel);
-	atomic_fetch_sub(&g_hotplug_suppress, 1);
+	carlinkit_hotplug_reset_end(
+		ret == CARLINKIT_OK ? libusb_get_device(usb->handle) : NULL);
 
 	return ret;
 }

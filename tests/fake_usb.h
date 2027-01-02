@@ -80,15 +80,26 @@ int fake_usb_open_count(void);
 /* Number of times a handle was closed while in use, or used after close */
 int fake_usb_handle_misuse(void);
 
-/* Report the device as arrived or left to the thread that handles events */
+/* Report the device as left, or as arrived with a new address, to the thread
+ * that handles events */
 void fake_usb_hotplug_event(bool arrived);
 
 /* Number of such events the library has been handed and has returned from */
 int fake_usb_hotplug_dispatched(void);
 
-/* Keep the device in its reset for as long as this is set.  While a hotplug
- * callback is registered, a reset reports the device as left and, unless it
- * was unplugged, as arrived. */
+/* Take the device off the bus, or put it back, and report that to a hotplug
+ * callback.  Removed, it is not found, and a reset does not bring it back. */
+void fake_usb_remove(bool remove);
+
+/* Have a reset leave the device on the bus, with the address it had */
+void fake_usb_stay_on_bus(bool stay);
+
+/* Hand the library one hotplug event per call, not all that are waiting */
+void fake_usb_hotplug_one_event(bool one);
+
+/* Keep the device in its reset for as long as this is set.  A reset makes the
+ * device leave and return with a new address, which a hotplug callback is
+ * told. */
 void fake_usb_hold_reset(bool hold);
 
 /* How long after the close before it the last reset came, or -1 if no handle

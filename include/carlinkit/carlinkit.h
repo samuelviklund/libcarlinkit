@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 20
-#define CARLINKIT_VERSION_PATCH 0
+#define CARLINKIT_VERSION_PATCH 1
 
 /*
  * Error codes
@@ -589,8 +589,10 @@ CARLINKIT_API int carlinkit_set_trace_callback(struct carlinkit_ctx *ctx,
  * waits for a callback in progress.
  *
  * The callback is told of a change, so never the same thing twice in a row.
- * The USB reset during carlinkit_connect() is not reported, but a dongle that
- * is unplugged during it is, once the connect has failed.  A dongle that no
+ * A dongle that leaves and returns while the callback runs is reported after
+ * it, in that order.  The USB reset during carlinkit_connect() is not
+ * reported, but a dongle that is unplugged during it is, once the connect has
+ * failed.  A dongle that no
  * application has open restarts by itself, the tested one every 13 seconds,
  * which is reported as a disconnect and a connect.
  */
@@ -639,6 +641,9 @@ CARLINKIT_API void carlinkit_ctx_free(struct carlinkit_ctx *ctx);
  * carlinkit_connect() leaves a dongle that was just closed alone for a second
  * before it resets it, as a reset that comes sooner does not make the tested
  * dongle announce its phone again.
+ *
+ * After a connection is lost, carlinkit_get_dongle_info() gives what was last
+ * known of the dongle until carlinkit_connect() or carlinkit_disconnect().
  */
 CARLINKIT_API int carlinkit_connect(struct carlinkit_ctx *ctx);
 CARLINKIT_API int carlinkit_disconnect(struct carlinkit_ctx *ctx);
@@ -668,8 +673,9 @@ carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
  * carlinkit_stop() forgets the phone.  The dongle does not announce it again
  * to a session that is started anew, and sends it no video, so the next
  * carlinkit_start() first resets the dongle to get it back, and then waits
- * for a phone as the first did.  With phone_retries at 0 it is not reset: call
- * carlinkit_disconnect() and carlinkit_connect() before starting again.
+ * for a phone as the first did.  With phone_retries or timeouts.phone_ready_ms
+ * at 0 it is not reset: call carlinkit_disconnect() and carlinkit_connect()
+ * before starting again.
  *
  * Callbacks for data from the dongle run on the thread that reads from USB.
  * Nothing more is read until they return, so slow work such as video decoding

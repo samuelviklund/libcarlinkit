@@ -1170,10 +1170,12 @@ void *carlinkit_reader_thread(void *arg)
 			}
 		}
 
-		/* Read as it is, the payload would be taken for something
-		 * else */
-		if (msg_len > 0 &&
-		    carlinkit_get_magic(&hdr) == CARLINKIT_MAGIC_ENCRYPTED) {
+		carlinkit_trace(ctx, false, carlinkit_get_type(&hdr), payload,
+				msg_len);
+
+		/* Read as it is, a payload would be taken for something else,
+		 * and a message without one may not mean what its type says */
+		if (carlinkit_get_magic(&hdr) == CARLINKIT_MAGIC_ENCRYPTED) {
 			if (!encrypted_seen)
 				log_warn("encrypted message of type 0x%02X "
 					 "left out: the library cannot decrypt",
@@ -1182,9 +1184,6 @@ void *carlinkit_reader_thread(void *arg)
 			carlinkit_stats_protocol_error(&ctx->stats);
 			continue;
 		}
-
-		carlinkit_trace(ctx, false, carlinkit_get_type(&hdr), payload,
-				msg_len);
 
 		/* Process message — pass NULL when there is no payload
 		 * so handlers don't read stale data from a prior msg */

@@ -58,7 +58,8 @@ zero. All integers are little-endian.
 
 The library accepts 0x55BB55BB as magic too, which other hosts use for
 encrypted messages, but it does not decrypt: it leaves such a message out,
-counts it as a protocol error and reads on. A header with another magic, a
+with or without a payload, counts it as a protocol error and reads on. The
+trace callback still gets it. A header with another magic, a
 type that does not match its inverse or a length over 16 MiB is not a header,
 and the reader looks for the next magic byte by byte. It gives up the
 connection after skipping more than 1 MiB.

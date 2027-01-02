@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.20.1
+
+### Bug Fixes
+
+- A dongle that leaves and returns while the hotplug callback is busy, as it is during a `carlinkit_connect()` made from it, is reported as gone and as back once the callback returns. Since 0.19.1 neither was reported, and an application waiting for the dongle to come back waited for good
+- The reset in `carlinkit_connect()` is not reported whenever its events are handled, also one at a time after the connect has returned. They are told from other events by the device they are about, which returns from a reset with a new address, and no longer by when they are handled
+- A message marked as encrypted is left out also when it has no payload. An empty one was handled as what its type said, so it could end the phone's session
+
+### Documentation
+
+- The header and the README say that `phone_ready_ms` at 0 keeps a second session from resetting the dongle, as `phone_retries` at 0 does
+- The README no longer lists the two reserved disconnect reasons as reported
+- The header says that `carlinkit_get_dongle_info()` gives what was last known after a connection is lost
+
+### Other Changes
+
+- The trace callback gets a message marked as encrypted before it is left out, so a recording shows it
+
+### Tests
+
+- The fake USB gives its device an address that changes when it returns, can take the device off the bus for the length of a connect, can leave it on the bus in a reset, and can hand over hotplug events one per call
+- Hotplug, each with the events handed over together and one per call: a dongle that leaves and returns while the callback is busy, a reset from the callback and from another thread, and a dongle unplugged during the reset, where the connect now fails as it does on hardware. Also an unplug after a reset that left the dongle on the bus
+- An empty message marked as encrypted does not end the phone's session
+
 ## 0.20.0
 
 `struct carlinkit_phone_info` has a field more, and a phone's arrival now also leads to `on_phone_info`. Build applications anew against this version.

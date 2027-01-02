@@ -401,13 +401,14 @@ extern pthread_mutex_t g_init_lock;
 extern int g_init_count;
 
 /*
- * Hotplug.  Nothing is reported while g_hotplug_suppress is above zero.
+ * Hotplug.  The events of a reset between the two calls are not reported.
  */
 struct watcher;
 
 struct watcher *carlinkit_hotplug_stop_locked(void);
 void carlinkit_hotplug_finish(struct watcher *w);
-extern atomic_int g_hotplug_suppress;
+void carlinkit_hotplug_reset_begin(libusb_device *dev);
+void carlinkit_hotplug_reset_end(libusb_device *dev);
 
 /*
  * Utility macros

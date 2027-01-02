@@ -9,17 +9,22 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include <sys/time.h>
 
 #include "internal.h"
 
 #define EVENT_WAIT_US 100000
+#define MAX_EVENTS    16
+
+/* How long an event of a reset is still expected after the reset is over */
+#define RESET_EVENT_MS 10000
 
 struct watcher {
 	pthread_t thread;
 	atomic_bool stop;
 	bool detached; /* only used by the watcher thread itself */
-	bool reported; /* what the application was last told, likewise */
+	int reported;  /* what the application was last told, or -1; likewise */
 	libusb_context *usb_ctx;
 	libusb_hotplug_callback_handle handle;
 	carlinkit_hotplug_cb callback;
@@ -28,10 +33,78 @@ struct watcher {
 
 static struct watcher *g_watcher; /* protected by g_init_lock */
 
-/* Whether a dongle is attached, going by the latest event */
-static atomic_bool g_present;
+/* Events not yet delivered, and the reset below; protected by g_event_lock */
+static bool g_events[MAX_EVENTS];
+static size_t g_event_count;
+static pthread_mutex_t g_event_lock = PTHREAD_MUTEX_INITIALIZER;
 
-atomic_int g_hotplug_suppress;
+/*
+ * The reset in carlinkit_usb_open().  A dongle that restarts for it leaves the
+ * bus and returns with a new address, which is not for the application to
+ * know about.  The two events are told from others by the device they are
+ * about, as they may be handled long after the reset is over.  One reset is
+ * followed at a time.
+ */
+static struct {
+	int running;
+	bool left;	     /* the device that was reset has left */
+	bool returned;	     /* and a device has arrived since */
+	unsigned int before; /* the device that was reset */
+	unsigned int after;  /* the device that was opened after it */
+	unsigned int arrived;
+	bool expect_left;    /* before has yet to leave */
+	bool expect_arrived; /* after has yet to arrive */
+	uint64_t expect_until;
+} g_reset;
+
+static unsigned int device_id(libusb_device *dev)
+{
+	return (unsigned int)libusb_get_bus_number(dev) << 8 |
+	       libusb_get_device_address(dev);
+}
+
+/* Caller must hold g_event_lock */
+static void push_event(bool arrived)
+{
+	if (g_event_count == MAX_EVENTS) {
+		g_event_count--;
+		memmove(g_events, g_events + 1,
+			g_event_count * sizeof(g_events[0]));
+	}
+	g_events[g_event_count++] = arrived;
+}
+
+/*
+ * Whether an event belongs to the reset and is not to be reported (caller
+ * must hold g_event_lock)
+ */
+static bool reset_event(unsigned int id, bool arrived)
+{
+	bool expected = g_reset.running > 0 ||
+			carlinkit_get_time_ms() < g_reset.expect_until;
+
+	if (!arrived) {
+		if (!expected || !g_reset.expect_left || id != g_reset.before)
+			return false;
+		g_reset.expect_left = false;
+		g_reset.left = true;
+		g_reset.returned = false;
+		return true;
+	}
+
+	/* During the reset any arrival is taken for the dongle's; what is
+	 * there at its end is reported then */
+	if (g_reset.running > 0) {
+		g_reset.returned = true;
+		g_reset.arrived = id;
+		return true;
+	}
+
+	if (!expected || !g_reset.expect_arrived || id != g_reset.after)
+		return false;
+	g_reset.expect_arrived = false;
+	return true;
+}
 
 /*
  * libusb hotplug callback
@@ -39,28 +112,91 @@ atomic_int g_hotplug_suppress;
 static int on_event(libusb_context *ctx, libusb_device *dev,
 		    libusb_hotplug_event event, void *user_data)
 {
-	atomic_store(&g_present, event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED);
+	bool arrived = event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED;
+
+	pthread_mutex_lock(&g_event_lock);
+	if (!reset_event(device_id(dev), arrived))
+		push_event(arrived);
+	pthread_mutex_unlock(&g_event_lock);
 
 	return 0;
 }
 
 /*
- * Whether there is a change to tell the application of.  The reset in
- * carlinkit_usb_open() makes the dongle leave and return, which is not for
- * the application to know about: nothing is told while it runs, and after it
- * only if the dongle did not return.
+ * A reset of dev begins
+ */
+void carlinkit_hotplug_reset_begin(libusb_device *dev)
+{
+	pthread_mutex_lock(&g_event_lock);
+	if (g_reset.running++ == 0) {
+		g_reset.before = device_id(dev);
+		g_reset.left = false;
+		g_reset.returned = false;
+		g_reset.expect_left = true;
+		g_reset.expect_arrived = false;
+	}
+	pthread_mutex_unlock(&g_event_lock);
+}
+
+/*
+ * The reset is over: dev is the device that was opened after it, or NULL if
+ * none was.  What is known of the dongle now is reported, which the watcher
+ * leaves out if the application was told the same before.
+ */
+void carlinkit_hotplug_reset_end(libusb_device *dev)
+{
+	pthread_mutex_lock(&g_event_lock);
+	if (--g_reset.running > 0) {
+		pthread_mutex_unlock(&g_event_lock);
+		return;
+	}
+
+	g_reset.expect_until = carlinkit_get_time_ms() + RESET_EVENT_MS;
+	if (dev) {
+		g_reset.after = device_id(dev);
+		if (g_reset.after == g_reset.before) {
+			/* It stayed on the bus: if it leaves, it is gone */
+			g_reset.expect_left = false;
+		} else if (!g_reset.returned ||
+			   g_reset.arrived != g_reset.after) {
+			g_reset.expect_arrived = true;
+		}
+		push_event(true);
+	} else {
+		/* Nothing is open, so whatever the dongle does from here on
+		 * is for the application to know */
+		g_reset.expect_left = false;
+		if (g_reset.left) {
+			push_event(false);
+			if (g_reset.returned)
+				push_event(true);
+		}
+	}
+	pthread_mutex_unlock(&g_event_lock);
+}
+
+/*
+ * The next change to tell the application of, in the order the events came.
+ * An event that says what the application was last told is left out.
  */
 static bool next_change(struct watcher *w, bool *connected)
 {
-	if (atomic_load(&g_hotplug_suppress) > 0)
-		return false;
+	bool found = false;
 
-	*connected = atomic_load(&g_present);
-	if (*connected == w->reported)
-		return false;
+	pthread_mutex_lock(&g_event_lock);
+	while (!found && g_event_count > 0) {
+		*connected = g_events[0];
+		g_event_count--;
+		memmove(g_events, g_events + 1,
+			g_event_count * sizeof(g_events[0]));
+		found = (int)*connected != w->reported;
+	}
+	pthread_mutex_unlock(&g_event_lock);
 
-	w->reported = *connected;
-	return true;
+	if (found)
+		w->reported = *connected;
+
+	return found;
 }
 
 static void *watcher_thread(void *arg)
@@ -152,6 +288,7 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 	if (!w)
 		return CARLINKIT_ERR_NOMEM;
 	w->callback = callback;
+	w->reported = -1;
 	w->user = user;
 
 	pthread_mutex_lock(&g_init_lock);
@@ -166,7 +303,12 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 		goto err_free;
 	}
 
-	atomic_store(&g_present, false);
+	/* Events from before the registration are not delivered */
+	pthread_mutex_lock(&g_event_lock);
+	g_event_count = 0;
+	g_reset.expect_left = g_reset.running > 0;
+	g_reset.expect_arrived = false;
+	pthread_mutex_unlock(&g_event_lock);
 
 	w->usb_ctx = g_usb_ctx;
 	ret = libusb_hotplug_register_callback(

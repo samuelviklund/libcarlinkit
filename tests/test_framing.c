@@ -318,6 +318,47 @@ static void test_encrypted_left_out(void)
 	PASS();
 }
 
+/* Nor does one without a payload do what its type says */
+static void test_encrypted_empty_left_out(void)
+{
+	static const uint32_t carplay = CARLINKIT_PHONE_WIRE_CARPLAY;
+	struct carlinkit_stats stats;
+	struct carlinkit_header hdr;
+	struct carlinkit_ctx *ctx;
+	uint8_t plugged[HDR_SIZE + sizeof(carplay)];
+	int waited_ms;
+
+	TEST(encrypted_empty_message_left_out);
+	ctx = start_session();
+	ASSERT_NOT_NULL(ctx);
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC);
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_PLUGGED);
+	carlinkit_set_length(&hdr, sizeof(carplay));
+	memcpy(plugged, &hdr, HDR_SIZE);
+	memcpy(plugged + HDR_SIZE, &carplay, sizeof(carplay));
+	fake_usb_queue_read(plugged, sizeof(plugged), 0);
+
+	carlinkit_set_magic(&hdr, CARLINKIT_MAGIC_ENCRYPTED);
+	carlinkit_set_type(&hdr, CARLINKIT_WIRE_UNPLUGGED);
+	carlinkit_set_length(&hdr, 0);
+	fake_usb_queue_read(&hdr, HDR_SIZE, 0);
+	queue_frame(1, 3000, 0);
+
+	ASSERT_EQ(wait_frames(1), 1);
+	for (waited_ms = 0; waited_ms < WAIT_MS; waited_ms += 10) {
+		carlinkit_get_stats(ctx, &stats);
+		if (stats.protocol_errors > 0)
+			break;
+		usleep(10000);
+	}
+	ASSERT_EQ(stats.protocol_errors, 1);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_CARPLAY);
+
+	end_session(ctx);
+	PASS();
+}
+
 static void test_resync_split_magic(void)
 {
 	uint8_t junk[102];
@@ -401,6 +442,7 @@ void test_framing(void)
 	test_payload_short_transfer();
 	test_resync_garbage();
 	test_encrypted_left_out();
+	test_encrypted_empty_left_out();
 	test_resync_split_magic();
 	test_resync_oversized_length();
 	test_resync_gives_up();

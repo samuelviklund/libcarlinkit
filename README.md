@@ -207,7 +207,8 @@ is connecting over wireless, which extends each wait by up to 30 seconds. Set
 wait only once; a phone that connects later is still reported through
 `on_phone`. A start that follows `carlinkit_stop` on the same connection resets
 the dongle before it waits, as the dongle does not announce its phone again
-without that, unless `phone_retries` is 0.
+without that, unless `phone_retries` or `phone_ready_ms` is 0: then call
+`carlinkit_disconnect` and `carlinkit_connect` before starting again.
 
 `on_phone` gives the kind of phone: `CARLINKIT_PHONE_CARPLAY`,
 `CARLINKIT_PHONE_ANDROID_AUTO`, or `CARLINKIT_PHONE_OTHER` for a phone in a
@@ -315,7 +316,8 @@ carlinkit_hotplug_unregister();
 
 The callback runs on its own thread and first reports a dongle that is already
 present, so an application can connect from it in both cases. It is told of a
-change, so never the same thing twice in a row. The USB reset during
+change, so never the same thing twice in a row, and a dongle that leaves and
+returns while the callback runs is reported after it. The USB reset during
 `carlinkit_connect` is not reported, but a dongle that is unplugged during it
 is, once the connect has failed. A dongle that no application has
 open restarts by itself, the tested one every 13 seconds, which is reported as
@@ -610,11 +612,14 @@ if (ret != CARLINKIT_OK) {
 ```
 
 Disconnect reasons are provided via the `on_disconnect` callback:
-- `CARLINKIT_DISCONNECT_USER` - User requested disconnect
-- `CARLINKIT_DISCONNECT_USB_ERROR` - USB communication error
-- `CARLINKIT_DISCONNECT_TIMEOUT` - Operation timed out
-- `CARLINKIT_DISCONNECT_PROTOCOL` - Protocol error
+- `CARLINKIT_DISCONNECT_USB_ERROR` - USB communication error, or data from
+  the dongle that could not be followed
+- `CARLINKIT_DISCONNECT_TIMEOUT` - The dongle stopped answering
 - `CARLINKIT_DISCONNECT_UNPLUGGED` - USB device was unplugged
+
+`CARLINKIT_DISCONNECT_USER` and `CARLINKIT_DISCONNECT_PROTOCOL` are reserved
+and never reported: a disconnect the application asked for is not reported at
+all.
 
 ## API Reference
 
