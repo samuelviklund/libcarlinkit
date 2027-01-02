@@ -312,7 +312,8 @@ static void test_restart_after_stopped_attempt(void)
 
 /*
  * A stop forgets the phone.  The dongle does not announce it again when the
- * session is started anew, so the start waits and resets the dongle for it.
+ * session is started anew, so the start resets the dongle for it, and once
+ * more when no phone comes.
  */
 static void test_restart_after_phone(void)
 {
@@ -336,8 +337,77 @@ static void test_restart_after_phone(void)
 
 	opens = fake_usb_open_count();
 	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
-	ASSERT_EQ(fake_usb_open_count(), opens + 2);
+	ASSERT_EQ(fake_usb_open_count(), opens + 4);
 	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_NONE);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* Have a session with a phone and stop it */
+static bool session_with_phone(struct carlinkit_ctx *ctx)
+{
+	pthread_t thread;
+
+	pthread_create(&thread, NULL, start_thread, ctx);
+	usleep(100000);
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
+	pthread_join(thread, NULL);
+
+	return start_result == CARLINKIT_OK &&
+	       carlinkit_stop(ctx) == CARLINKIT_OK;
+}
+
+/*
+ * The reset for a second session comes at once, not after a wait for a phone
+ * that the dongle does not announce
+ */
+static void test_restart_resets_at_once(void)
+{
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	int opens, waited_ms;
+
+	TEST(restart_resets_at_once);
+	ctx = connect_ctx_retries(5000, 1);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_TRUE(session_with_phone(ctx));
+
+	opens = fake_usb_open_count();
+	pthread_create(&thread, NULL, start_thread, ctx);
+	for (waited_ms = 0; waited_ms < 2000; waited_ms += 10) {
+		if (fake_usb_open_count() == opens + 2 &&
+		    carlinkit_get_state(ctx) == CARLINKIT_STATE_STREAMING)
+			break;
+		usleep(10000);
+	}
+	queue_phone_plugged(CARLINKIT_PHONE_WIRE_CARPLAY);
+	pthread_join(thread, NULL);
+
+	ASSERT_TRUE(waited_ms < 2000);
+	ASSERT_EQ(start_result, CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_open_count(), opens + 2);
+	ASSERT_EQ(carlinkit_get_phone_type(ctx), CARLINKIT_PHONE_CARPLAY);
+
+	free_ctx(ctx);
+	PASS();
+}
+
+/* Without retries the dongle is not reset for a second session either */
+static void test_restart_without_retries(void)
+{
+	struct carlinkit_ctx *ctx;
+	int opens;
+
+	TEST(restart_without_retries_does_not_reset);
+	ctx = connect_ctx_retries(300, 0);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_TRUE(session_with_phone(ctx));
+
+	opens = fake_usb_open_count();
+	ASSERT_EQ(carlinkit_start(ctx, &callbacks), CARLINKIT_OK);
+	ASSERT_EQ(fake_usb_open_count(), opens);
+	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_STREAMING);
 
 	free_ctx(ctx);
 	PASS();
@@ -1281,6 +1351,8 @@ void test_session(void)
 	test_start_resets_after_failed_attempt();
 	test_restart_after_stopped_attempt();
 	test_restart_after_phone();
+	test_restart_resets_at_once();
+	test_restart_without_retries();
 	test_longest_wait_extended();
 	test_disconnect_cancels_wait();
 	test_disconnect_cancels_retry();

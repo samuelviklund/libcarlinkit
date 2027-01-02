@@ -266,6 +266,11 @@ struct carlinkit_ctx {
 	bool heartbeat_created;
 	int stop_pipe[2];
 
+	/* Whether a session was started on this connection, after which the
+	 * dongle must be reset to announce its phone again; protected by
+	 * lifecycle_lock */
+	bool connection_used;
+
 	/* Session, from start until stop; protected by state_lock */
 	bool session_active;
 	bool async_mode;

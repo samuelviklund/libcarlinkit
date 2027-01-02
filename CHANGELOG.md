@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.3
+
+### Other Changes
+
+- `carlinkit_start()` after `carlinkit_stop()` on the same connection resets the dongle before it waits for a phone, and no longer after a first wait of `phone_ready_ms`. The tested dongle never announced its phone to such a session, so the wait, 8 seconds by default, was always in vain. The reset does not count as one of the `phone_retries`, and with `phone_retries` or `phone_ready_ms` at 0 nothing changes: the dongle is not reset
+
+### Tests
+
+- A second session on a connection resets the dongle at once and gets its phone without a retry, resets it once more when no phone comes, and does not reset it with `phone_retries` at 0
+
 ## 0.19.2
 
 ### Bug Fixes

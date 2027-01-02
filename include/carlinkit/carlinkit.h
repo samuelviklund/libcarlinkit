@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 19
-#define CARLINKIT_VERSION_PATCH 2
+#define CARLINKIT_VERSION_PATCH 3
 
 /*
  * Error codes
@@ -646,8 +646,8 @@ carlinkit_dongle_info_free(struct carlinkit_dongle_info *info);
  *
  * carlinkit_stop() forgets the phone.  The dongle does not announce it again
  * to a session that is started anew, and sends it no video, so the next
- * carlinkit_start() waits for a phone as the first did and resets the dongle
- * to get it back.  With phone_retries at 0 it is not reset: call
+ * carlinkit_start() first resets the dongle to get it back, and then waits
+ * for a phone as the first did.  With phone_retries at 0 it is not reset: call
  * carlinkit_disconnect() and carlinkit_connect() before starting again.
  *
  * Callbacks for data from the dongle run on the thread that reads from USB.

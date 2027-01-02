@@ -205,7 +205,9 @@ can block for about a minute when no phone is near, and longer while a phone
 is connecting over wireless, which extends each wait by up to 30 seconds. Set
 `phone_retries` to 0 to
 wait only once; a phone that connects later is still reported through
-`on_phone`.
+`on_phone`. A start that follows `carlinkit_stop` on the same connection resets
+the dongle before it waits, as the dongle does not announce its phone again
+without that, unless `phone_retries` is 0.
 
 `on_phone` gives the kind of phone: `CARLINKIT_PHONE_CARPLAY`,
 `CARLINKIT_PHONE_ANDROID_AUTO`, or `CARLINKIT_PHONE_OTHER` for a phone in a

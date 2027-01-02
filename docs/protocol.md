@@ -355,7 +355,9 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   self-description, all within 0.1 s. It did not send 0x02 for the phone that
   was still attached, and in 12 s no video, audio or media information (one
   run, CarPlay on a cable). The library therefore forgets the phone at a stop,
-  and the next start resets the dongle to get it back.
+  and the next start resets the dongle to get it back. It does so before
+  it waits for a phone: in 8 starts that waited 8 s first, the phone never
+  came without the reset.
 - **Wireless.** A phone the dongle knows connected 3.6 to 4.8 s after the
   start. The dongle gives up an attempt after about 32 s. A new phone is
   paired from the phone's Bluetooth settings; no PIN reached the host.

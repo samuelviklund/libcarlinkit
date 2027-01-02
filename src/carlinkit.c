@@ -824,6 +824,7 @@ static void close_connection(struct carlinkit_ctx *ctx)
 	stop_threads(ctx);
 	carlinkit_usb_close(&ctx->usb);
 	carlinkit_info_connection_reset(ctx);
+	ctx->connection_used = false;
 
 	pthread_mutex_lock(&ctx->notify_lock);
 	pthread_mutex_lock(&ctx->state_lock);
@@ -987,6 +988,8 @@ static int start_streaming(struct carlinkit_ctx *ctx)
 		return CARLINKIT_ERR_PIPE;
 	}
 
+	ctx->connection_used = true;
+
 	/* Reset statistics and what the last session left behind */
 	carlinkit_stats_reset(&ctx->stats);
 	carlinkit_media_reset(ctx);
@@ -1132,7 +1135,17 @@ static int start_with_retries(struct carlinkit_ctx *ctx)
 	int attempt;
 	int ret;
 
-	ret = start_streaming(ctx);
+	/*
+	 * To a session that is started on a connection that had one before,
+	 * the dongle does not announce its phone.  Waiting for it would be in
+	 * vain, so the reset that the first retry would make comes first.
+	 */
+	if (ctx->connection_used && phone_ready_ms > 0 && retries > 0) {
+		log_info("resetting the dongle for a new session");
+		ret = restart_streaming(ctx);
+	} else {
+		ret = start_streaming(ctx);
+	}
 	if (ret != CARLINKIT_OK)
 		return ret;
 

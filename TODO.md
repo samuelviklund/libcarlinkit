@@ -136,9 +136,10 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] A reset right after a close does not restart the dongle, which then
       does not announce its phone (0.19.2): `carlinkit_connect()` waits
       out a second after a close. Found with an endurance run.
-- [ ] `carlinkit_start()` after `carlinkit_stop()` on the same connection
-      waits `phone_ready_ms` for a phone that does not come before it
-      resets the dongle. Going straight to the reset would save 8 s.
+- [x] `carlinkit_start()` after `carlinkit_stop()` on the same connection
+      waited `phone_ready_ms` for a phone that does not come before it
+      reset the dongle. It resets at once (0.19.3). Not tried with a
+      phone on wireless.
 - [ ] An application that exits and starts again within a second resets
       the dongle too soon, as the time of the close is not known to the
       new process. The retry in `carlinkit_start()` catches it.
