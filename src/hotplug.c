@@ -9,18 +9,17 @@
  */
 
 #include <stdlib.h>
-#include <string.h>
 #include <sys/time.h>
 
 #include "internal.h"
 
-#define MAX_EVENTS    16
 #define EVENT_WAIT_US 100000
 
 struct watcher {
 	pthread_t thread;
 	atomic_bool stop;
 	bool detached; /* only used by the watcher thread itself */
+	bool reported; /* what the application was last told, likewise */
 	libusb_context *usb_ctx;
 	libusb_hotplug_callback_handle handle;
 	carlinkit_hotplug_cb callback;
@@ -29,10 +28,8 @@ struct watcher {
 
 static struct watcher *g_watcher; /* protected by g_init_lock */
 
-/* Events reported by libusb and not yet delivered */
-static bool g_events[MAX_EVENTS];
-static size_t g_event_count;
-static pthread_mutex_t g_event_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Whether a dongle is attached, going by the latest event */
+static atomic_bool g_present;
 
 atomic_int g_hotplug_suppress;
 
@@ -42,38 +39,28 @@ atomic_int g_hotplug_suppress;
 static int on_event(libusb_context *ctx, libusb_device *dev,
 		    libusb_hotplug_event event, void *user_data)
 {
-	/* Ignore events caused by the reset in carlinkit_usb_open() */
-	if (atomic_load(&g_hotplug_suppress) > 0)
-		return 0;
-
-	pthread_mutex_lock(&g_event_lock);
-	if (g_event_count == MAX_EVENTS) {
-		g_event_count--;
-		memmove(g_events, g_events + 1,
-			g_event_count * sizeof(g_events[0]));
-	}
-	g_events[g_event_count++] =
-		(event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED);
-	pthread_mutex_unlock(&g_event_lock);
+	atomic_store(&g_present, event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED);
 
 	return 0;
 }
 
-static bool next_event(bool *connected)
+/*
+ * Whether there is a change to tell the application of.  The reset in
+ * carlinkit_usb_open() makes the dongle leave and return, which is not for
+ * the application to know about: nothing is told while it runs, and after it
+ * only if the dongle did not return.
+ */
+static bool next_change(struct watcher *w, bool *connected)
 {
-	bool found;
+	if (atomic_load(&g_hotplug_suppress) > 0)
+		return false;
 
-	pthread_mutex_lock(&g_event_lock);
-	found = g_event_count > 0;
-	if (found) {
-		*connected = g_events[0];
-		g_event_count--;
-		memmove(g_events, g_events + 1,
-			g_event_count * sizeof(g_events[0]));
-	}
-	pthread_mutex_unlock(&g_event_lock);
+	*connected = atomic_load(&g_present);
+	if (*connected == w->reported)
+		return false;
 
-	return found;
+	w->reported = *connected;
+	return true;
 }
 
 static void *watcher_thread(void *arg)
@@ -83,7 +70,7 @@ static void *watcher_thread(void *arg)
 	bool connected;
 
 	while (!atomic_load(&w->stop)) {
-		while (!atomic_load(&w->stop) && next_event(&connected)) {
+		while (!atomic_load(&w->stop) && next_change(w, &connected)) {
 			log_info("hotplug event: %s",
 				 connected ? "connected" : "disconnected");
 			w->callback(connected, w->user);
@@ -179,9 +166,7 @@ int carlinkit_hotplug_register(carlinkit_hotplug_cb callback, void *user)
 		goto err_free;
 	}
 
-	pthread_mutex_lock(&g_event_lock);
-	g_event_count = 0;
-	pthread_mutex_unlock(&g_event_lock);
+	atomic_store(&g_present, false);
 
 	w->usb_ctx = g_usb_ctx;
 	ret = libusb_hotplug_register_callback(

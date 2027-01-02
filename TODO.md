@@ -125,13 +125,13 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
 - [x] Changes of state are told in the order they happened (0.18.2). The
       order in the sync queue rests on the same lock and has no test of
       its own: a test cannot hold a push to the queue.
-- [ ] Hotplug events around the reset in `carlinkit_connect()`. They are
-      left out while the reset runs, by a count that is looked at when an
-      event is handled and not when it happened: an event of the reset
-      that is handled late is reported, an unplug during the reset is
-      not, and registering while another thread connects loses the first
-      report. Not seen to happen, and an unplug then shows as a connect
-      that fails.
+- [x] Hotplug events around the reset in `carlinkit_connect()` (0.19.1). The
+      callback is told when the presence of a dongle changes, and not
+      while a reset runs, so it no longer matters when an event of the
+      reset is handled. Checked on the dongle: a connect from the
+      callback gives one report, before and after, and a dongle pulled
+      during the reset is reported as gone when the connect has given
+      up, 30 seconds later.
 
 ### What the dongle says about itself and its phones
 

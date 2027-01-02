@@ -86,7 +86,9 @@ void fake_usb_hotplug_event(bool arrived);
 /* Number of such events the library has been handed and has returned from */
 int fake_usb_hotplug_dispatched(void);
 
-/* Keep the device in its reset for as long as this is set */
+/* Keep the device in its reset for as long as this is set.  While a hotplug
+ * callback is registered, a reset reports the device as left and, unless it
+ * was unplugged, as arrived. */
 void fake_usb_hold_reset(bool hold);
 
 /* Whether a reset is in progress */

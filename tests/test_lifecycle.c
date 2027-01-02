@@ -26,6 +26,7 @@ extern void test_replay(void);
 static atomic_bool sending;
 static atomic_int hotplug_calls;
 static bool hotplug_connected;
+static bool hotplug_connect_ok;
 static void *hotplug_user;
 
 /*
@@ -160,6 +161,20 @@ static bool wait_for_reset(void)
 	return false;
 }
 
+/* Wait until the library has been handed this many events in all */
+static bool wait_hotplug_dispatched(int count)
+{
+	int waited_ms;
+
+	for (waited_ms = 0; waited_ms < 2000; waited_ms += 1) {
+		if (fake_usb_hotplug_dispatched() >= count)
+			return true;
+		usleep(1000);
+	}
+
+	return false;
+}
+
 /* Report an event and wait until the library has been handed it */
 static bool hotplug_event_handled(bool arrived)
 {
@@ -219,6 +234,80 @@ static void test_hotplug_during_connect(void)
 	PASS();
 }
 
+/*
+ * A dongle that is unplugged during the reset does not return from it
+ */
+static void test_hotplug_unplug_during_reset(void)
+{
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	bool in_reset;
+
+	TEST(hotplug_unplug_during_reset);
+	atomic_store(&hotplug_calls, 0);
+	carlinkit_config_init(&config);
+	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	ctx = carlinkit_ctx_new(&config);
+	ASSERT_NOT_NULL(ctx);
+	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug, NULL), CARLINKIT_OK);
+	ASSERT_TRUE(wait_hotplug_calls(1));
+
+	fake_usb_hold_reset(true);
+	pthread_create(&thread, NULL, connect_thread, ctx);
+	in_reset = wait_for_reset();
+	fake_usb_unplug();
+	fake_usb_hold_reset(false);
+	pthread_join(thread, NULL);
+	ASSERT_TRUE(in_reset);
+	ASSERT_TRUE(wait_hotplug_calls(2));
+	ASSERT_TRUE(!hotplug_connected);
+
+	carlinkit_ctx_free(ctx);
+	carlinkit_exit();
+	PASS();
+}
+
+/*
+ * A dongle that is present is reported, also when the callback is registered
+ * while another thread is in the reset
+ */
+static void test_hotplug_register_during_reset(void)
+{
+	struct carlinkit_config config;
+	struct carlinkit_ctx *ctx;
+	pthread_t thread;
+	void *connected;
+	bool in_reset;
+	int ret, calls;
+
+	TEST(hotplug_register_during_reset);
+	atomic_store(&hotplug_calls, 0);
+	carlinkit_config_init(&config);
+	ASSERT_EQ(carlinkit_init(), CARLINKIT_OK);
+	ctx = carlinkit_ctx_new(&config);
+	ASSERT_NOT_NULL(ctx);
+
+	fake_usb_hold_reset(true);
+	pthread_create(&thread, NULL, connect_thread, ctx);
+	in_reset = wait_for_reset();
+	ret = carlinkit_hotplug_register(on_hotplug, NULL);
+	usleep(20000);
+	calls = atomic_load(&hotplug_calls);
+	fake_usb_hold_reset(false);
+	pthread_join(thread, &connected);
+	ASSERT_TRUE(in_reset);
+	ASSERT_EQ(ret, CARLINKIT_OK);
+	ASSERT_EQ(calls, 0);
+	ASSERT_NOT_NULL(connected);
+	ASSERT_TRUE(wait_hotplug_calls(1));
+	ASSERT_TRUE(hotplug_connected);
+
+	carlinkit_ctx_free(ctx);
+	carlinkit_exit();
+	PASS();
+}
+
 static void on_hotplug_unregister(bool connected, void *user)
 {
 	carlinkit_hotplug_unregister();
@@ -247,14 +336,22 @@ static void test_hotplug_unregister_in_callback(void)
 
 static void on_hotplug_connect(bool connected, void *user)
 {
-	hotplug_connected = connect_thread(user) != NULL;
+	if (atomic_load(&hotplug_calls) == 0)
+		hotplug_connect_ok = connect_thread(user) != NULL;
+	hotplug_connected = connected;
 	atomic_fetch_add(&hotplug_calls, 1);
 }
+
+/*
+ * The watcher thread is busy connecting while the reset happens, and hears of
+ * it afterwards
+ */
 
 static void test_hotplug_connect_in_callback(void)
 {
 	struct carlinkit_config config;
 	struct carlinkit_ctx *ctx;
+	int handled;
 
 	TEST(hotplug_connect_in_callback);
 	atomic_store(&hotplug_calls, 0);
@@ -263,11 +360,19 @@ static void test_hotplug_connect_in_callback(void)
 	ctx = carlinkit_ctx_new(&config);
 	ASSERT_NOT_NULL(ctx);
 
+	handled = fake_usb_hotplug_dispatched();
 	ASSERT_EQ(carlinkit_hotplug_register(on_hotplug_connect, ctx),
 		  CARLINKIT_OK);
 	ASSERT_TRUE(wait_hotplug_calls(1));
-	ASSERT_TRUE(hotplug_connected);
+	ASSERT_TRUE(hotplug_connect_ok);
 	ASSERT_EQ(carlinkit_get_state(ctx), CARLINKIT_STATE_CONNECTED);
+
+	/* The next report is of this unplug, not of the reset */
+	ASSERT_TRUE(wait_hotplug_dispatched(handled + 2));
+	ASSERT_TRUE(hotplug_event_handled(false));
+	ASSERT_TRUE(wait_hotplug_calls(2));
+	ASSERT_EQ(atomic_load(&hotplug_calls), 2);
+	ASSERT_TRUE(!hotplug_connected);
 
 	carlinkit_hotplug_unregister();
 	carlinkit_ctx_free(ctx);
@@ -337,6 +442,8 @@ int main(void)
 	RUN_SUITE("Hotplug", test_hotplug_device_present);
 	test_hotplug_while_idle();
 	test_hotplug_during_connect();
+	test_hotplug_unplug_during_reset();
+	test_hotplug_register_during_reset();
 	test_hotplug_unregister_in_callback();
 	test_hotplug_connect_in_callback();
 	RUN_SUITE("Connection", test_send_during_disconnect);

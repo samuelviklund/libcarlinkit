@@ -383,7 +383,7 @@ extern pthread_mutex_t g_init_lock;
 extern int g_init_count;
 
 /*
- * Hotplug.  Events are ignored while g_hotplug_suppress is above zero.
+ * Hotplug.  Nothing is reported while g_hotplug_suppress is above zero.
  */
 struct watcher;
 

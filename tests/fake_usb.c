@@ -18,13 +18,14 @@
 #include "fake_usb.h"
 #include "internal.h"
 
-#define MAX_CHUNKS  64
-#define PACKET_SIZE 512
-#define MAX_HANDLES 256
-#define WRITE_US    2000
-#define RELEASE_US  10000
-#define WRITE_KEPT  256
-#define MAX_WRITES  256
+#define MAX_CHUNKS	   64
+#define PACKET_SIZE	   512
+#define MAX_HANDLES	   256
+#define MAX_HOTPLUG_EVENTS 8
+#define WRITE_US	   2000
+#define RELEASE_US	   10000
+#define WRITE_KEPT	   256
+#define MAX_WRITES	   256
 
 struct libusb_device {
 	int unused;
@@ -73,7 +74,9 @@ static _Atomic uint64_t gone_until;
 static atomic_int misuse;
 static atomic_int hotplug_count;
 static libusb_hotplug_callback_fn hotplug_fn;
-static atomic_int hotplug_event; /* 0 if there is none */
+static int hotplug_events[MAX_HOTPLUG_EVENTS]; /* not yet handed over */
+static size_t hotplug_event_count;
+static pthread_mutex_t hotplug_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_int hotplug_dispatched;
 static atomic_bool hold_reset;
 static atomic_bool in_reset;
@@ -274,9 +277,12 @@ int fake_usb_handle_misuse(void)
 
 void fake_usb_hotplug_event(bool arrived)
 {
-	atomic_store(&hotplug_event,
-		     arrived ? LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED :
-			       LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT);
+	pthread_mutex_lock(&hotplug_lock);
+	if (hotplug_event_count < MAX_HOTPLUG_EVENTS)
+		hotplug_events[hotplug_event_count++] =
+			arrived ? LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED :
+				  LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT;
+	pthread_mutex_unlock(&hotplug_lock);
 }
 
 int fake_usb_hotplug_dispatched(void)
@@ -420,7 +426,9 @@ int libusb_hotplug_register_callback(libusb_context *ctx, int events, int flags,
 				     libusb_hotplug_callback_handle *handle)
 {
 	atomic_fetch_add(&hotplug_count, 1);
-	atomic_store(&hotplug_event, 0);
+	pthread_mutex_lock(&hotplug_lock);
+	hotplug_event_count = 0;
+	pthread_mutex_unlock(&hotplug_lock);
 	hotplug_fn = cb_fn;
 	if (flags & LIBUSB_HOTPLUG_ENUMERATE)
 		cb_fn(ctx, &device, LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED,
@@ -438,14 +446,21 @@ void libusb_hotplug_deregister_callback(libusb_context *ctx,
 int libusb_handle_events_timeout_completed(libusb_context *ctx,
 					   struct timeval *tv, int *completed)
 {
-	int event = atomic_exchange(&hotplug_event, 0);
+	int events[MAX_HOTPLUG_EVENTS];
+	size_t count, i;
 
-	if (event) {
-		hotplug_fn(ctx, &device, (libusb_hotplug_event)event, NULL);
+	pthread_mutex_lock(&hotplug_lock);
+	count = hotplug_event_count;
+	memcpy(events, hotplug_events, count * sizeof(events[0]));
+	hotplug_event_count = 0;
+	pthread_mutex_unlock(&hotplug_lock);
+
+	for (i = 0; i < count; i++) {
+		hotplug_fn(ctx, &device, (libusb_hotplug_event)events[i], NULL);
 		atomic_fetch_add(&hotplug_dispatched, 1);
-	} else {
-		usleep(1000);
 	}
+	if (count == 0)
+		usleep(1000);
 
 	return 0;
 }
@@ -540,6 +555,13 @@ int libusb_reset_device(libusb_device_handle *handle)
 	while (atomic_load(&hold_reset))
 		usleep(1000);
 	atomic_store(&in_reset, false);
+
+	/* The device leaves the bus, and returns unless it was unplugged */
+	if (atomic_load(&hotplug_count) > 0) {
+		fake_usb_hotplug_event(false);
+		if (!atomic_load(&unplugged))
+			fake_usb_hotplug_event(true);
+	}
 
 	atomic_store(&gone_ms, atomic_exchange(&drop_ms, 0));
 	return 0;

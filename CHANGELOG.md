@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.19.1
+
+### Bug Fixes
+
+- A dongle that is unplugged while `carlinkit_connect()` resets it is reported to the hotplug callback as gone. The report was left out with those of the reset, and the application was last told that a dongle was there
+- `carlinkit_hotplug_register()` reports a dongle that is present also when another thread is in `carlinkit_connect()` at that moment. That first report was lost
+- The reset is not reported when the library hears of it late, after `carlinkit_connect()` has returned. On the tested dongle it was not reported before either, also with the connect made from the hotplug callback
+
+### Other Changes
+
+- The hotplug callback is told when the presence of a dongle changes, not of each event, so it is never told the same thing twice in a row
+
+### Tests
+
+- The fake USB reports a reset as the device leaving and returning, as a real one does. Three tests use it: a connect from the hotplug callback is followed by no report of the reset, an unplug during the reset is reported, and a callback registered during a reset is told of the dongle
+
 ## 0.19.0
 
 Check how `enum carlinkit_phone_type` is used before moving to this version: it has a value more, and code that takes one for an index into an array of three reads past its end.

@@ -30,7 +30,7 @@ extern "C" {
  */
 #define CARLINKIT_VERSION_MAJOR 0
 #define CARLINKIT_VERSION_MINOR 19
-#define CARLINKIT_VERSION_PATCH 0
+#define CARLINKIT_VERSION_PATCH 1
 
 /*
  * Error codes
@@ -567,7 +567,9 @@ CARLINKIT_API int carlinkit_set_trace_callback(struct carlinkit_ctx *ctx,
  * carlinkit_connect().  Outside of the callback, carlinkit_hotplug_unregister()
  * waits for a callback in progress.
  *
- * The USB reset during carlinkit_connect() is not reported.  A dongle that no
+ * The callback is told of a change, so never the same thing twice in a row.
+ * The USB reset during carlinkit_connect() is not reported, but a dongle that
+ * is unplugged during it is, once the connect has failed.  A dongle that no
  * application has open restarts by itself, the tested one every 13 seconds,
  * which is reported as a disconnect and a connect.
  */
