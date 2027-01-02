@@ -202,13 +202,13 @@ not been tried.
 | Type | Meaning | What the library does | Known |
 | --- | --- | --- | --- |
 | 0x01 | the dongle's Open: the seven u32 the library sent, back unchanged | logs it | hw |
-| 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as `CARLINKIT_PHONE_OTHER`, and ends the wait for a phone all the same. What follows the u32 is ignored: node-CarPlay reads a second u32 it calls `wifi`. Other hosts list 1 and 4 for screen mirroring, 6 for HiCar and 7 for ICCOA, none of which was seen | hw for 3 |
+| 0x02 | a phone is there: u32 3 for CarPlay, 5 for Android Auto | `on_phone`; another value is reported as `CARLINKIT_PHONE_OTHER`, and ends the wait for a phone all the same. A phone on a cable came with the u32 alone, one on wireless with a second u32 of 1, which `on_phone_info` reports as `link`; node-CarPlay calls it `wifi`. Other hosts list 1 and 4 for screen mirroring, 6 for HiCar and 7 for ICCOA, none of which was seen | hw for 3, on a cable and on wireless |
 | 0x03 | phase, a u32: 8 arrived once CarPlay was up | logs it | hw |
 | 0x04 | the phone is gone | `on_phone` with none; forgets what 0x19 said about the phone | hw |
 | 0x06 | video | `on_video`, see below | hw |
 | 0x07 | audio | `on_audio`, `on_audio_command`, `on_audio_volume`, see below | hw |
 | 0x08 | command | `on_command`, or `on_request_host_ui` for 3 | hw |
-| 0x0A | the dongle's Bluetooth address, text | `on_dongle_info` | host |
+| 0x0A | the dongle's Bluetooth address, text; the tested dongle did not send it on a cable or on wireless | `on_dongle_info` | host |
 | 0x0D | the dongle's Bluetooth name, text | `on_dongle_info` | hw |
 | 0x0E | the dongle's WiFi name, text | `on_dongle_info` | hw |
 | 0x12 | the phones the dongle is paired with, see below | `on_paired_phones`; logs how many | hw |
@@ -375,6 +375,15 @@ is normal once WiFi has taken over. Rely on 0x02 for the phone.
   and the next start resets the dongle to get it back. It does so before
   it waits for a phone: in 8 starts that waited 8 s first, the phone never
   came without the reset.
+- **A wireless session.** In one recorded start 0x23 came after 1.5 s, 0x24
+  after 7.1 s, 0x02 with its second u32 after 9.3 s, the first video after
+  12.2 s and 0x25 after 13.7 s. 0x19 told of the phone three times, with its
+  Bluetooth address and name from the first, at 7.1 s and so before 0x02,
+  and its model and system version in the third. Of the commands 1003,
+  1001, 1007 and 1004 came before 0x02 and 1008 after it, and 1009 not at
+  all. Plugging the phone's cable into the dongle during the session, and
+  pulling it again, showed nothing on USB: no 0x04, no second 0x02, and
+  video without a gap.
 - **Wireless.** A phone the dongle knows connected 3.6 to 4.8 s after the
   start. The dongle gives up an attempt after about 32 s. A new phone is
   paired from the phone's Bluetooth settings; no PIN reached the host.

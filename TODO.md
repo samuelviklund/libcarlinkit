@@ -51,11 +51,12 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       callbacks and what the library writes. Real recordings stay out of
       the repository: the test replays those in the directory that
       `CARLINKIT_RECORDINGS` names, and a made-up one in every run.
-- [ ] Replay only follows a session in which the phone connects during the
-      first wait. Recordings of a wireless pairing or a failed pairing need
-      the replay to keep the recorded timing and to follow the library
-      through a reset of the dongle. To be worked out against a real
-      recording of one, which there is none of yet.
+- [ ] Replay follows a session in which the phone connects during the
+      first wait, also when that wait is extended for a phone on wireless,
+      as in a real recording of one. Recordings of a wireless pairing or
+      a failed pairing need the replay to keep the recorded timing and to
+      follow the library through a reset of the dongle. To be worked out
+      against a real recording of one, which there is none of yet.
 - [x] `carlinkit_record` also writes what the application was told, and
       the replay compares that in order, so a volume change that is lost or
       two audio commands that change places are noticed.
@@ -112,8 +113,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       `SameMinorVersion` in the version file. Decide the policy for 1.0.
 - [ ] Wireless CarPlay worked with a known phone and with pairing a new
       one, with and without retries. The dongle gives up an attempt after
-      about 32 s, also while the phone shows its pairing code. Test going
-      between cable and wireless within a session.
+      about 32 s, also while the phone shows its pairing code. Plugging
+      the cable in during a wireless session showed nothing on USB. Not
+      tried: a wired session whose cable is pulled.
 - [ ] Wireless messages seen from the dongle: 0x12 is the paired-device
       list (address and name per line), 0x23 the address of the phone being
       tried, 0x24 the address of the phone that connected, 0x25 the end of
@@ -175,8 +177,9 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done
       next start waits and resets the dongle (0.18.1).
 - [x] All three parts were seen on hardware through
       `carlinkit_dongle_info`, with a CarPlay phone on a cable.
-- [ ] See a phone on wireless, which has an address and a name in
-      `on_phone_info`.
+- [x] A phone on wireless has an address and a name in `on_phone_info`,
+      seen on hardware, and 0x02 has a second u32 of 1 for it, which is
+      reported as `link` (0.20.0).
 - [x] Tests with the messages of the made-up recording: 0x02 does not
       clear a link type that came before it, and a 0x19 with an empty
       `DevList` does not empty the list that 0x12 gave.

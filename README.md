@@ -540,10 +540,12 @@ callbacks.on_paired_phones = on_paired_phones;
 `on_phone_info` comes in parts: at first often only the link type, and the
 model and the system version a few seconds later. The first part can arrive
 just before `on_phone`. A phone on a cable has no Bluetooth address or name
-here. The dongle sends its list of paired phones more than once, so
+here. `link` says whether the phone is on a cable or on wireless, from
+`on_phone` on: it is `CARLINKIT_LINK_UNKNOWN` in a part that arrives earlier. The dongle sends its list of paired phones more than once, so
 `on_paired_phones` repeats; the `type` of a phone is not in every list. In
 sync mode these are `CARLINKIT_MSG_PHONE_INFO` and
-`CARLINKIT_MSG_PAIRED_PHONES`. Tested on a cable with CarPlay only.
+`CARLINKIT_MSG_PAIRED_PHONES`. Tested with CarPlay only, on a cable and on
+wireless.
 
 ### Statistics
 

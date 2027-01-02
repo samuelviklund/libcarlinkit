@@ -29,8 +29,8 @@ extern "C" {
  * Version information
  */
 #define CARLINKIT_VERSION_MAJOR 0
-#define CARLINKIT_VERSION_MINOR 19
-#define CARLINKIT_VERSION_PATCH 4
+#define CARLINKIT_VERSION_MINOR 20
+#define CARLINKIT_VERSION_PATCH 0
 
 /*
  * Error codes
@@ -208,6 +208,8 @@ struct carlinkit_audio_info {
  *
  * A string is NULL until the dongle has sent it.  The box type, the product
  * type and the hardware version are the dongle's own words for what it is.
+ * The tested firmware does not send its Bluetooth address, so bt_address
+ * stays NULL with it.
  */
 struct carlinkit_dongle_info {
 	const char *firmware_version;
@@ -218,6 +220,20 @@ struct carlinkit_dongle_info {
 	const char *product_type;
 	const char *hw_version;
 	uint8_t wifi_channel; /* 0 if not known */
+};
+
+/*
+ * How the phone that is connected reaches the dongle
+ *
+ * The dongle says so when it announces the phone, so the link is unknown in
+ * what on_phone_info reports before on_phone.  The tested firmware marks a
+ * phone on wireless and leaves a phone on a cable unmarked: a firmware that
+ * marks neither has every phone reported as on a cable.
+ */
+enum carlinkit_phone_link {
+	CARLINKIT_LINK_UNKNOWN = 0,
+	CARLINKIT_LINK_CABLE = 1,
+	CARLINKIT_LINK_WIRELESS = 2,
 };
 
 /*
@@ -233,6 +249,7 @@ struct carlinkit_phone_info {
 	const char *os_version;
 	const char *bt_address; /* NULL for a phone on a cable */
 	const char *bt_name;	/* NULL for a phone on a cable */
+	enum carlinkit_phone_link link;
 };
 
 /*

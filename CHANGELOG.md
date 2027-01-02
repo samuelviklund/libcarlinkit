@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.20.0
+
+`struct carlinkit_phone_info` has a field more, and a phone's arrival now also leads to `on_phone_info`. Build applications anew against this version.
+
+### Features
+
+- `on_phone_info` and `CARLINKIT_MSG_PHONE_INFO` say whether the phone is on a cable or on wireless, in the new field `link` of `struct carlinkit_phone_info`, as `CARLINKIT_LINK_CABLE` or `CARLINKIT_LINK_WIRELESS`. The dongle says so when it announces the phone, so `on_phone` is now followed by `on_phone_info`, and a part that arrives before it has `CARLINKIT_LINK_UNKNOWN`. Seen on hardware with CarPlay both ways. The tested firmware marks a phone on wireless and leaves one on a cable unmarked, so a firmware that marks neither has every phone reported as on a cable
+
+### Documentation
+
+- `docs/protocol.md` tells of a wireless session as it was recorded: the order and the times of its messages, that the phone's address and name come before the phone is announced, and that plugging in the phone's cable during it shows nothing on USB
+- The header and `docs/protocol.md` say that the tested dongle does not send its Bluetooth address, so `bt_address` of `struct carlinkit_dongle_info` stays NULL with it
+
+### Other Changes
+
+- `carlinkit_dongle_info` prints how the phone is connected, and the recorder writes the link in its `phone_info` events, which the replay test checks
+
+### Tests
+
+- A phone announced with and without the second word, with a second word that is not 1 and with one that is cut short; the link is forgotten with the phone
+- The made-up recording has the event that now follows the phone's arrival
+
 ## 0.19.4
 
 ### Bug Fixes

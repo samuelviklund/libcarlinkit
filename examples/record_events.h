@@ -176,10 +176,12 @@ static inline void event_on_phone_info(struct carlinkit_ctx *ctx,
 {
 	struct event_log *log = user;
 
-	(void)ctx;
-	(void)info;
+	char text[64];
 
-	log->line(log, "phone_info");
+	(void)ctx;
+
+	snprintf(text, sizeof(text), "phone_info %d", (int)info->link);
+	log->line(log, text);
 }
 
 static inline void

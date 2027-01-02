@@ -582,43 +582,6 @@ static void set_phone(struct carlinkit_ctx *ctx, bool plugged,
 }
 
 /*
- * Process phone type message
- */
-static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
-			      size_t len)
-{
-	enum carlinkit_phone_type type;
-	uint32_t phone_type_raw;
-
-	if (len < sizeof(uint32_t)) {
-		log_warn("phone type packet too short");
-		return CARLINKIT_ERR_PROTOCOL;
-	}
-
-	memcpy(&phone_type_raw, data, sizeof(phone_type_raw));
-	phone_type_raw = le32toh(phone_type_raw);
-
-	switch (phone_type_raw) {
-	case CARLINKIT_PHONE_WIRE_CARPLAY:
-		type = CARLINKIT_PHONE_CARPLAY;
-		log_info("phone connected: CarPlay");
-		break;
-	case CARLINKIT_PHONE_WIRE_AA:
-		type = CARLINKIT_PHONE_ANDROID_AUTO;
-		log_info("phone connected: Android Auto");
-		break;
-	default:
-		type = CARLINKIT_PHONE_OTHER;
-		log_warn("unsupported phone type: %u", phone_type_raw);
-		break;
-	}
-
-	set_phone(ctx, true, type);
-
-	return CARLINKIT_OK;
-}
-
-/*
  * Process command message
  */
 static int process_command(struct carlinkit_ctx *ctx, const uint8_t *data,
@@ -756,6 +719,56 @@ static void deliver_phone_info(struct carlinkit_ctx *ctx)
 	if (cb.on_phone_info)
 		cb.on_phone_info(ctx, &msg.phone_info, cb.user_data);
 	carlinkit_msg_free(&msg);
+}
+
+/*
+ * Process phone type message: a u32 for the kind of phone, and from the tested
+ * firmware a second u32 of 1 when the phone is on wireless
+ */
+static int process_phone_type(struct carlinkit_ctx *ctx, const uint8_t *data,
+			      size_t len)
+{
+	enum carlinkit_phone_link link = CARLINKIT_LINK_UNKNOWN;
+	enum carlinkit_phone_type type;
+	uint32_t phone_type_raw;
+	uint32_t wireless;
+
+	if (len < sizeof(uint32_t)) {
+		log_warn("phone type packet too short");
+		return CARLINKIT_ERR_PROTOCOL;
+	}
+
+	memcpy(&phone_type_raw, data, sizeof(phone_type_raw));
+	phone_type_raw = le32toh(phone_type_raw);
+
+	if (len == sizeof(uint32_t)) {
+		link = CARLINKIT_LINK_CABLE;
+	} else if (len >= 2 * sizeof(uint32_t)) {
+		memcpy(&wireless, data + sizeof(uint32_t), sizeof(wireless));
+		if (le32toh(wireless) == 1)
+			link = CARLINKIT_LINK_WIRELESS;
+	}
+
+	switch (phone_type_raw) {
+	case CARLINKIT_PHONE_WIRE_CARPLAY:
+		type = CARLINKIT_PHONE_CARPLAY;
+		log_info("phone connected: CarPlay");
+		break;
+	case CARLINKIT_PHONE_WIRE_AA:
+		type = CARLINKIT_PHONE_ANDROID_AUTO;
+		log_info("phone connected: Android Auto");
+		break;
+	default:
+		type = CARLINKIT_PHONE_OTHER;
+		log_warn("unsupported phone type: %u", phone_type_raw);
+		break;
+	}
+
+	carlinkit_info_phone_link(ctx, link);
+	set_phone(ctx, true, type);
+	deliver_phone_info(ctx);
+
+	return CARLINKIT_OK;
 }
 
 /*

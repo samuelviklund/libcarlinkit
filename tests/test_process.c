@@ -1624,6 +1624,67 @@ static void test_reset_stats_drops(void)
 	PASS();
 }
 
+/*
+ * The message that announces a phone says how it reaches the dongle: nothing
+ * more for a cable, a second u32 of 1 for wireless
+ */
+static void test_dispatch_phone_link(void)
+{
+	static const struct {
+		uint32_t words[2];
+		size_t len;
+		enum carlinkit_phone_link link;
+	} cases[] = {
+		{ { CARLINKIT_PHONE_WIRE_CARPLAY, 0 },
+		  4,
+		  CARLINKIT_LINK_CABLE },
+		{ { CARLINKIT_PHONE_WIRE_CARPLAY, 1 },
+		  8,
+		  CARLINKIT_LINK_WIRELESS },
+		{ { CARLINKIT_PHONE_WIRE_AA, 1 }, 8, CARLINKIT_LINK_WIRELESS },
+		{ { CARLINKIT_PHONE_WIRE_CARPLAY, 0 },
+		  8,
+		  CARLINKIT_LINK_UNKNOWN },
+		{ { CARLINKIT_PHONE_WIRE_CARPLAY, 2 },
+		  8,
+		  CARLINKIT_LINK_UNKNOWN },
+		{ { CARLINKIT_PHONE_WIRE_CARPLAY, 1 },
+		  6,
+		  CARLINKIT_LINK_UNKNOWN },
+	};
+	struct carlinkit_ctx *ctx = make_test_ctx();
+	struct carlinkit_msg msg;
+	uint32_t wire[2];
+	size_t i;
+
+	TEST(dispatch_phone_link);
+	ASSERT_NOT_NULL(ctx);
+
+	for (i = 0; i < ARRAY_SIZE(cases); i++) {
+		wire[0] = htole32(cases[i].words[0]);
+		wire[1] = htole32(cases[i].words[1]);
+		dispatch_bytes(ctx, CARLINKIT_WIRE_PLUGGED, (const char *)wire,
+			       cases[i].len);
+		ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0),
+			  CARLINKIT_OK);
+		ASSERT_EQ(msg.type, CARLINKIT_MSG_PHONE);
+		ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0),
+			  CARLINKIT_OK);
+		ASSERT_EQ(msg.type, CARLINKIT_MSG_PHONE_INFO);
+		ASSERT_EQ(msg.phone_info.link, cases[i].link);
+		carlinkit_msg_free(&msg);
+
+		/* Forgotten with the phone */
+		dispatch_bytes(ctx, CARLINKIT_WIRE_UNPLUGGED, "", 0);
+		ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0),
+			  CARLINKIT_OK);
+		ASSERT_EQ(ctx->info.phone_link, CARLINKIT_LINK_UNKNOWN);
+	}
+
+	free_test_ctx(ctx);
+	PASS();
+}
+
 /* A phone in a mode the library does not know is a phone all the same */
 static void test_dispatch_phone_other(void)
 {
@@ -1648,6 +1709,10 @@ static void test_dispatch_phone_other(void)
 			  CARLINKIT_OK);
 		ASSERT_EQ(msg.type, CARLINKIT_MSG_PHONE);
 		ASSERT_EQ(msg.phone, CARLINKIT_PHONE_OTHER);
+		ASSERT_EQ(carlinkit_queue_pop(&ctx->msg_queue, &msg, 0),
+			  CARLINKIT_OK);
+		ASSERT_EQ(msg.type, CARLINKIT_MSG_PHONE_INFO);
+		carlinkit_msg_free(&msg);
 
 		/* And one that leaves is told apart from it */
 		dispatch_bytes(ctx, CARLINKIT_WIRE_UNPLUGGED, "", 0);
@@ -1762,6 +1827,7 @@ static struct {
 	uint32_t command;
 	float volume;
 	void *user;
+	enum carlinkit_phone_link link;
 } seen;
 
 static void see(void *user)
@@ -1853,6 +1919,7 @@ static void on_phone_info(struct carlinkit_ctx *ctx,
 	see(user);
 	snprintf(seen.info, sizeof(seen.info), "%s",
 		 info->link_type ? info->link_type : "");
+	seen.link = info->link;
 }
 
 static void on_paired_phones(struct carlinkit_ctx *ctx,
@@ -1988,10 +2055,12 @@ static void test_callback_events(void)
 	ASSERT_EQ(seen.len, 4);
 	ASSERT_EQ(seen.first_byte, 0x89);
 
+	/* The phone, and how it reaches the dongle */
 	dispatch(ctx, CARLINKIT_WIRE_PLUGGED, plugged_payload,
 		 sizeof(plugged_payload));
-	ASSERT_EQ(seen.count, 1);
+	ASSERT_EQ(seen.count, 2);
 	ASSERT_EQ(seen.phone, CARLINKIT_PHONE_ANDROID_AUTO);
+	ASSERT_EQ(seen.link, CARLINKIT_LINK_CABLE);
 	ASSERT_EQ(ctx->phone_type, CARLINKIT_PHONE_ANDROID_AUTO);
 
 	dispatch(ctx, CARLINKIT_WIRE_UNPLUGGED, NULL, 0);
@@ -2173,6 +2242,7 @@ void test_process(void)
 	test_info_phone_replaced();
 	test_info_queue();
 	test_reset_stats_drops();
+	test_dispatch_phone_link();
 	test_dispatch_phone_other();
 
 	/* Callback delivery */

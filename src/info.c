@@ -54,6 +54,18 @@ static void clear_phone(struct carlinkit_info *info)
 	set_string(&info->phone_os_version, NULL);
 	set_string(&info->phone_address, NULL);
 	set_string(&info->phone_name, NULL);
+	info->phone_link = CARLINKIT_LINK_UNKNOWN;
+}
+
+/*
+ * Keep how the phone that was announced reaches the dongle
+ */
+void carlinkit_info_phone_link(struct carlinkit_ctx *ctx,
+			       enum carlinkit_phone_link link)
+{
+	pthread_mutex_lock(&ctx->state_lock);
+	ctx->info.phone_link = link;
+	pthread_mutex_unlock(&ctx->state_lock);
 }
 
 /*
@@ -400,6 +412,7 @@ bool carlinkit_info_phone_snapshot(struct carlinkit_ctx *ctx,
 	ok = dup_string(&out->os_version, info->phone_os_version) && ok;
 	ok = dup_string(&out->bt_address, info->phone_address) && ok;
 	ok = dup_string(&out->bt_name, info->phone_name) && ok;
+	out->link = info->phone_link;
 	pthread_mutex_unlock(&ctx->state_lock);
 
 	return ok;

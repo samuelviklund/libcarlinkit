@@ -61,6 +61,10 @@ static void on_phone_info(struct carlinkit_ctx *ctx,
 		printf("  BT Address:   %s\n", info->bt_address);
 	if (info->bt_name)
 		printf("  BT Name:      %s\n", info->bt_name);
+	if (info->link == CARLINKIT_LINK_CABLE)
+		printf("  Connected by: cable\n");
+	else if (info->link == CARLINKIT_LINK_WIRELESS)
+		printf("  Connected by: wireless\n");
 	printf("------------------\n");
 }
 

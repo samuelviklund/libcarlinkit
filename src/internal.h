@@ -218,6 +218,7 @@ struct carlinkit_info {
 	char *phone_os_version;
 	char *phone_address; /* NULL on a cable */
 	char *phone_name;    /* NULL on a cable */
+	enum carlinkit_phone_link phone_link;
 };
 
 /*
@@ -351,6 +352,8 @@ bool carlinkit_info_paired_snapshot(struct carlinkit_ctx *ctx,
 void carlinkit_info_paired_free(struct carlinkit_paired_phone *paired,
 				size_t count);
 void carlinkit_info_phone_reset(struct carlinkit_ctx *ctx);
+void carlinkit_info_phone_link(struct carlinkit_ctx *ctx,
+			       enum carlinkit_phone_link link);
 void carlinkit_info_reset(struct carlinkit_ctx *ctx);
 void carlinkit_info_connection_reset(struct carlinkit_ctx *ctx);
 
